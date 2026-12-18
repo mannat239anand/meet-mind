@@ -8,7 +8,9 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "postbuild": "node scripts/build-offline.js"
+    "postbuild": "node scripts/build-offline.js",
+    "test": "node --test",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@fontsource/noto-sans-devanagari": "^5.3.2",

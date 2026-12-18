@@ -1,0 +1,195 @@
+import 'fake-indexeddb/auto'
+import { test, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  archivedPDF,
+  clearMeetings,
+  deleteMeeting,
+  filename,
+  listMeetings,
+  saveMeeting,
+} from '../src/system/index.js'
+import { createWorkspace } from '../src/system/controller.js'
+import { dashboard, editTask, meetingRecord } from '../src/system/meetings.js'
+
+const details = { title: 'Agenda', participants: ['Ada'], date: '2026-12-14' }
+const evidence = { segmentId: 1, timestamp: 0 }
+const transcript = {
+  segments: [{ id: 1, start: 0, end: 12, text: 'A fictional statement.' }],
+  duration: 12,
+  language: 'en',
+  transcript: 'A fictional statement.',
+}
+const report = {
+  summary: 'Test summary',
+  questions: [],
+  decisions: [{ text: 'A decision', ...evidence }],
+  tasks: [{ id: 't1', description: 'Review minutes', deadline: '2026-12-18', ...evidence }],
+  accountabilityScore: 50,
+}
+const sample = { id: 'm1', ...details, ...transcript, ...report }
+const dependencies = {
+  startRecording: async () => {
+    throw new DOMException('Blocked', 'NotAllowedError')
+  },
+  transcribeAudio: async (_, progress) => {
+    progress('Working')
+    return transcript
+  },
+  analyzeMeeting: () => report,
+  calculateScore: (tasks) => (tasks.length ? (tasks[0].owner ? 100 : 50) : null),
+}
+
+beforeEach(clearMeetings)
+
+test('save, replace and delete notes and PDF together without retaining audio', async () => {
+  const audio = new Blob(['fictional audio'])
+  await saveMeeting({ ...sample, audio, segments: [{ ...sample.segments[0], audio }] })
+  const [row] = await listMeetings()
+  assert.ok(!('audio' in row))
+  assert.ok(!('audio' in row.segments[0]))
+  const pdf = await archivedPDF(sample.id)
+  assert.equal(pdf.type, 'application/pdf')
+  assert.equal(await pdf.slice(0, 5).text(), '%PDF-')
+  await saveMeeting({ ...sample, title: 'Edited' })
+  const history = await listMeetings()
+  assert.equal(history.length, 1)
+  assert.equal(history[0].title, 'Edited')
+  assert.notDeepEqual(await (await archivedPDF(sample.id)).arrayBuffer(), await pdf.arrayBuffer())
+  await deleteMeeting(sample.id)
+  assert.deepEqual(await listMeetings(), [])
+  await assert.rejects(archivedPDF(sample.id), /No saved PDF/)
+})
+
+test('dates, search, stable IDs and invalid updates', async () => {
+  await saveMeeting(sample)
+  await saveMeeting({ ...sample, id: 2, title: 'Plan', date: '2026-12-18' })
+  assert.deepEqual(
+    (await listMeetings()).map((m) => m.id),
+    [2, 'm1'],
+  )
+  assert.equal(
+    (await listMeetings({ query: 'GEN', from: details.date, to: details.date }))[0].id,
+    'm1',
+  )
+  await assert.rejects(saveMeeting({ ...sample, date: '2026-02-30' }), /calendar date/)
+  assert.equal((await listMeetings()).length, 2)
+  assert.equal(filename({ ...sample, title: '../../unsafe?' }), '2026-12-14-unsafe.pdf')
+  await clearMeetings()
+  await assert.rejects(archivedPDF(2))
+})
+
+test('task edits keep source IDs and distinguish due today, overdue and rejected', () => {
+  const m = meetingRecord(sample)
+  assert.equal(dashboard([m], '2026-12-18').reminders.length, 1)
+  assert.equal(dashboard([m], '2026-12-18').totals.overdue, 0)
+  assert.equal(dashboard([m], '2026-12-19').totals.overdue, 1)
+  const changed = editTask(
+    m,
+    't1',
+    { owner: 'Ada', id: 99, timestamp: 17, status: 'done', review: 'confirmed' },
+    dependencies.calculateScore,
+  )
+  assert.equal(changed.tasks[0].timestamp, 0)
+  assert.equal(changed.tasks[0].id, 't1')
+  assert.equal(changed.accountabilityScore, 100)
+  assert.equal(dashboard([changed]).totals.completed, 1)
+  const removed = editTask(m, 't1', { review: 'rejected' }, dependencies.calculateScore)
+  assert.equal(removed.accountabilityScore, null)
+  assert.equal(dashboard([removed]).totals.tasks, 0)
+  assert.equal(m.tasks[0].owner, null)
+})
+
+test('explicit decision changes reference the older meeting', () => {
+  const updated = meetingRecord({
+    ...sample,
+    id: 'm2',
+    decisions: [{ ...evidence, text: 'New decision', replaces: { meetingId: 'm1', segmentId: 1 } }],
+  })
+  assert.equal(dashboard([sample, updated]).changes[0].previous.text, 'A decision')
+  assert.equal(dashboard([updated]).changes[0].previous, null)
+})
+
+test('controller processes, edits, archives and reopens without a retained audio file', async () => {
+  const workspace = createWorkspace(dependencies)
+  const app = workspace.getSnapshot
+  const audio = new Blob(['synthetic'])
+  await workspace.initialize()
+  await app().process(audio, details)
+  assert.equal(app().audio, audio)
+  const id = app().meeting.id
+  app().editTask('t1', { owner: 'Ada' })
+  await app().save()
+  assert.equal(app().dirty, false)
+  assert.equal(app().dashboard.totals.seconds, 12)
+  app().clear()
+  await app().open(id)
+  assert.equal(app().meeting.tasks[0].owner, 'Ada')
+  assert.equal(app().audio, null)
+  await assert.rejects(app().clearAll(''), /Confirm/)
+  await app().remove(id)
+  assert.equal(app().meeting, null)
+  assert.equal(app().history.length, 0)
+})
+
+test('failures and double clicks release busy state and preserve the open meeting', async () => {
+  const app = createWorkspace(dependencies).getSnapshot
+  await assert.rejects(app().startRecording())
+  assert.match(app().message, /denied/)
+  const first = app().process(new Blob(['clip']), details)
+  await assert.rejects(app().process(new Blob(['clip']), details), /Wait/)
+  await first
+  const current = app().meeting
+  await assert.rejects(app().process(new Blob([]), details))
+  assert.equal(app().busy, false)
+  assert.equal(app().meeting, current)
+})
+
+test('an explicit replacement is persisted and a removed prior decision is handled', async () => {
+  const app = createWorkspace(dependencies).getSnapshot
+  await saveMeeting(sample)
+  await app().refresh()
+  await app().process(new Blob(['clip']), { ...details, date: '2026-12-15' })
+  app().linkDecision(0, { meetingId: 'm1', segmentId: 1 })
+  await app().save()
+  assert.equal(app().dashboard.changes[0].previous.meetingId, 'm1')
+  await app().remove('m1')
+  assert.equal(app().dashboard.changes[0].previous, null)
+  await app().clearAll('DELETE ALL')
+  assert.deepEqual(app().history, [])
+})
+
+test('invalid or failed analysis never replaces an existing meeting or persists raw speech', async () => {
+  const app = createWorkspace({
+    ...dependencies,
+    analyzeMeeting: () => {
+      throw new Error('Analysis not connected')
+    },
+  }).getSnapshot
+  await saveMeeting(sample)
+  await app().refresh()
+  await app().open(sample.id)
+  await assert.rejects(app().process(new Blob(['clip']), details), /Analysis not connected/)
+  assert.equal(app().meeting.id, sample.id)
+  assert.equal(app().busy, false)
+  assert.equal(app().audio, null)
+  assert.equal((await listMeetings()).length, 1)
+})
+
+test('storage exhaustion rolls back both the edited meeting and its PDF', async () => {
+  await saveMeeting(sample)
+  const initial = await archivedPDF(sample.id)
+  const original = IDBObjectStore.prototype.put
+  IDBObjectStore.prototype.put = function (value, key) {
+    const request = original.call(this, value, key)
+    if (String(key).startsWith('pdf:')) this.transaction.abort()
+    return request
+  }
+  try {
+    await assert.rejects(saveMeeting({ ...sample, title: 'Unsaved title' }))
+  } finally {
+    IDBObjectStore.prototype.put = original
+  }
+  assert.equal((await listMeetings())[0].title, sample.title)
+  assert.deepEqual(await (await archivedPDF(sample.id)).arrayBuffer(), await initial.arrayBuffer())
+})
