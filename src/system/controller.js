@@ -1,0 +1,219 @@
+import {
+  archivedPDF,
+  clearMeetings,
+  deleteMeeting,
+  downloadPDF,
+  exportMeeting,
+  filename,
+  listMeetings,
+  saveMeeting,
+} from './index.js'
+import { dashboard, editTask, filterMeetings, localDay, meetingRecord } from './meetings.js'
+
+function friendlyError(err) {
+  if (err?.name === 'QuotaExceededError')
+    return 'Storage full. Export your work and free space before saving.'
+  if (err?.name === 'NotAllowedError')
+    return 'Microphone access denied. Choose a local file instead.'
+  if (err?.name === 'SecurityError') return 'Browser storage is blocked for this site.'
+  return err?.message || 'Action failed. Please try again.'
+}
+
+// Only one asynchronous operation owns the open meeting at a time.
+// Other members can supply their implementations without importing the React UI.
+export function createWorkspace({
+  startRecording,
+  transcribeAudio,
+  analyzeMeeting,
+  calculateScore,
+}) {
+  let snapshot
+  const listeners = new Set()
+  function publish(changes) {
+    snapshot = { ...snapshot, ...changes }
+    if ('history' in changes || 'today' in changes) {
+      snapshot.dashboard = dashboard(snapshot.history, snapshot.today)
+    }
+    for (const notify of listeners) notify()
+  }
+  async function run(fn) {
+    if (snapshot.busy) throw new Error('Wait for the current operation to finish.')
+    publish({ busy: true })
+    try {
+      return await fn()
+    } catch (err) {
+      publish({ message: friendlyError(err) })
+      throw err
+    } finally {
+      publish({ busy: false })
+    }
+  }
+
+  function current() {
+    if (!snapshot.meeting) throw new Error('Open a meeting first.')
+    return snapshot.meeting
+  }
+  function find(id) {
+    const m = snapshot.history.find((row) => row.id === id)
+    if (!m) throw new Error('Meeting not found.')
+    return m
+  }
+  const closed = { meeting: null, audio: null, dirty: false }
+  const actions = {
+    startRecording: () =>
+      run(async () => {
+        const control = await startRecording()
+        publish({ message: 'Recording controls ready.' })
+        return control
+      }),
+    process: (blob, details) =>
+      run(async () => {
+        if (!blob?.size) throw new Error('Choose a non-empty recording.')
+        const meta = meetingRecord({ ...details, id: crypto.randomUUID() })
+        publish({ message: 'Transcribing recording…' })
+        const result = await transcribeAudio(blob, (message) => publish({ message }))
+        if (!result.transcript?.trim())
+          throw new Error('No speech detected. Try a clearer recording.')
+        const input = { ...meta, ...result }
+        publish({ message: 'Analyzing meeting…' })
+        const analysis = await analyzeMeeting(input)
+        const meeting = meetingRecord({ ...input, ...analysis })
+        publish({ meeting, audio: blob, dirty: true, message: 'Review the results before saving.' })
+        return meeting
+      }),
+    editTask(id, patch) {
+      if (snapshot.busy) throw new Error('Wait for the current operation to finish.')
+      try {
+        const meeting = editTask(current(), id, patch, calculateScore)
+        publish({ meeting, dirty: true, message: 'Unsaved changes.' })
+      } catch (err) {
+        publish({ message: friendlyError(err) })
+        throw err
+      }
+    },
+    linkDecision(index, previous) {
+      if (snapshot.busy) throw new Error('Wait for the current operation to finish.')
+      const meeting = current()
+      if (!meeting.decisions[index]) throw new Error('Choose a decision in the open meeting.')
+      let replaces
+      if (previous) {
+        const older = find(previous.meetingId)
+        if (
+          older.id === meeting.id ||
+          older.date > meeting.date ||
+          !older.decisions.some((d) => d.segmentId === previous.segmentId && d.segmentId != null)
+        )
+          throw new Error('Choose a decision from an earlier meeting.')
+        replaces = { meetingId: older.id, segmentId: previous.segmentId }
+      }
+      const decisions = meeting.decisions.map((d, i) => (i === index ? { ...d, replaces } : d))
+      publish({
+        meeting: { ...meeting, decisions },
+        dirty: true,
+        message: 'Unsaved decision changes.',
+      })
+    },
+    save: () =>
+      run(async () => {
+        publish({ message: 'Preparing local minutes…' })
+        const meeting = await saveMeeting(current())
+        publish({
+          meeting,
+          history: await listMeetings(),
+          dirty: false,
+          message: 'Meeting and PDF saved on this device.',
+        })
+        return meeting
+      }),
+    refresh: () =>
+      run(async () => {
+        publish({ history: await listMeetings() })
+      }),
+    open: (id) =>
+      run(() => {
+        const meeting = find(id)
+        publish({ ...closed, meeting, message: 'Saved meeting. Original audio was not retained.' })
+        return meeting
+      }),
+    remove: (id) =>
+      run(async () => {
+        await deleteMeeting(id)
+        publish({
+          ...(snapshot.meeting?.id === id ? closed : {}),
+          history: await listMeetings(),
+          message: 'Meeting and PDF deleted.',
+        })
+      }),
+    clearAll: (confirmation) =>
+      run(async () => {
+        if (confirmation !== 'DELETE ALL')
+          throw new Error('Confirm deletion of all meetings first.')
+        await clearMeetings()
+        publish({ ...closed, history: [], message: 'All local meetings and PDFs deleted.' })
+      }),
+    clear() {
+      if (!snapshot.busy) publish({ ...closed, message: 'Ready for a meeting.' })
+    },
+    search: (filters) => filterMeetings(snapshot.history, filters),
+    exportPDF: (options) =>
+      run(async () => {
+        const pdf = await exportMeeting(current(), options)
+        publish({ message: 'PDF prepared for download.' })
+        return pdf
+      }),
+    archivedPDF,
+    openArchive: (id) =>
+      run(async () => {
+        // Open the tab during the user's click, before the IndexedDB read.
+        const tab = window.open('about:blank', '_blank')
+        if (!tab) throw new Error('Allow pop-ups for MeetMind or download the PDF instead.')
+        tab.opener = null
+        try {
+          const url = URL.createObjectURL(await archivedPDF(id))
+          tab.location.replace(url)
+          setTimeout(() => URL.revokeObjectURL(url), 60000)
+        } catch (err) {
+          tab.close()
+          throw err
+        }
+      }),
+    downloadArchive: (id) =>
+      run(async () => {
+        const m = find(id)
+        downloadPDF(await archivedPDF(id), filename(m))
+        publish({ message: 'Archived PDF prepared for download.' })
+      }),
+  }
+
+  snapshot = {
+    ...actions,
+    ...closed,
+    history: [],
+    busy: false,
+    today: localDay(),
+    dashboard: dashboard([]),
+    online: globalThis.navigator?.onLine ?? true,
+    shellCached: false,
+    message: 'Ready for a meeting.',
+  }
+  let loading
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(notify) {
+      listeners.add(notify)
+      return () => listeners.delete(notify)
+    },
+    initialize() {
+      // React StrictMode can mount twice. Read history once per workspace.
+      loading ??= actions.refresh().catch(() => {
+        loading = undefined
+      })
+      return loading
+    },
+    updateDay() {
+      if (snapshot.today !== localDay()) publish({ today: localDay() })
+    },
+    setOnline: (online) => publish({ online }),
+    setShellCached: (shellCached) => publish({ shellCached }),
+  }
+}
