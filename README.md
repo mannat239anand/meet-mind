@@ -23,11 +23,13 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The last command runs isolated browser checks against development and production servers on ports 5191 and 4191. When Chrome is already installed, macOS and Linux users can skip the Chromium download and use `PW_CHANNEL=chrome npm run test:browser`. Tests use fictional meetings and disposable browser profiles.
+The last command runs browser checks against development and production servers on ports 5191 and 4191, plus a disposable local preview with synthetic meeting inputs. When Chrome is already installed, macOS and Linux users can skip the Chromium download and use `PW_CHANNEL=chrome npm run test:browser`. Tests use fictional meetings and disposable browser profiles.
 
 To check offline startup, run `npm run preview` after building. Visit the root URL while online and wait for the service worker to activate. Turn on offline mode in browser developer tools, then reload the same URL. The static shell and PDF libraries should load. Development mode does not install this worker. Close existing preview tabs to let a newer build activate.
 
 Speech models are separate downloads. Verify transcription offline only after the audio team integrates and tests its model cache.
+
+See the [architecture and offline demo](docs/offline-demo.md) for the browser data flow, test procedure and remaining integration checks.
 
 ## Working together
 
