@@ -25,3 +25,35 @@ export function isCommitment(text) {
   if (isQuestion(t) || isNegated(t) || isUncertain(t)) return false
   return /\b(\w+'ll|will|going to|has to|have to|need to|needs to|must|take care of|responsible for)\b/i.test(t)
 }
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+// Returns the one participant named in the sentence, or null.
+// Longest names are checked first so "Ravi Kumar" is not read as "Ravi".
+export function findOwner(text, participants) {
+  const names = (Array.isArray(participants) ? participants : [])
+    .map((n) => String(n ?? '').trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+
+  let remaining = String(text ?? '')
+  const found = []
+  for (const name of names) {
+    const re = new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i')
+    if (re.test(remaining)) {
+      found.push(name)
+      remaining = remaining.replace(new RegExp(`\\b${escapeRegExp(name)}\\b`, 'ig'), ' ')
+    }
+  }
+  return found.length === 1 ? found[0] : null
+}
+// A confirmed decision needs explicit agreement wording.
+// Questions, negation and uncertain wording are rejected first, so an
+// unconfirmed proposal ("Maybe we should...") never becomes a decision.
+export function isDecision(text) {
+  const t = String(text ?? '').trim()
+  if (!t) return false
+  if (isQuestion(t) || isNegated(t) || isUncertain(t)) return false
+  return /\b(we(\s+all)?|everyone|all|the team)\s+(have\s+)?(decided|agreed|approved|confirmed)\b|\b(it'?s|it is|that'?s|that is)\s+(decided|agreed|settled|final|approved)\b|\b(final\s+)?decision\s+is\b/i.test(t)
+}
