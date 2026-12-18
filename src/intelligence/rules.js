@@ -17,16 +17,47 @@ export function isNegated(text) {
 }
 
 export function isUncertain(text) {
-  return /\b(maybe|perhaps|might|possibly|not sure|i think|we could)\b/i.test(normalize(text))
+  return /\b(maybe|perhaps|might|possibly|probably|could|not sure|i think)\b/i.test(normalize(text))
 }
 
 // A commitment: someone says they or another person will do something.
 // Questions, negations and uncertain wording are rejected first.
+// Clauses are split at ; but however although though whereas, at ", and",
+// and at ", not", so negation or doubt in one clause cannot reject another.
+const CLAUSE_BREAK =
+  /\s*;\s*|\s*,?\s+(?:but|however|although|though|whereas)\s+|\s*,\s+(?=not\b)|\s*,\s+and\s+/i
+
+const COMMIT_VERB =
+  /\b(\w+'ll|will|going to|has to|have to|need to|needs to|must|take care of|responsible for)\b/i
+
+// Splits the ORIGINAL text, so every clause is exact transcript wording.
+export function splitClauses(text) {
+  return String(text ?? '')
+    .split(CLAUSE_BREAK)
+    .map((c) => c.trim())
+    .filter(Boolean)
+}
+
+// "if we get approval" makes a promise conditional, not confirmed.
+export function isConditional(text) {
+  return /\b(if|unless|provided that|as long as|in case|assuming)\b/i.test(normalize(text))
+}
+
+function isCommitmentClause(clause) {
+  const c = normalize(clause)
+  if (isNegated(c) || isUncertain(c) || isConditional(c)) return false
+  return COMMIT_VERB.test(c)
+}
+
+// Returns every clause in the sentence that is a real commitment.
+// Questions are rejected at the sentence level.
+export function commitmentClauses(text) {
+  if (isQuestion(text)) return []
+  return splitClauses(text).filter(isCommitmentClause)
+}
+
 export function isCommitment(text) {
-  const t = normalize(text).trim()
-  if (!t) return false
-  if (isQuestion(t) || isNegated(t) || isUncertain(t)) return false
-  return /\b(\w+'ll|will|going to|has to|have to|need to|needs to|must|take care of|responsible for)\b/i.test(t)
+  return commitmentClauses(text).length > 0
 }
 
 function escapeRegExp(s) {

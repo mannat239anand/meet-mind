@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isQuestion, isCommitment, findOwner, isDecision, isNegated } from './rules.js'
+import { isQuestion, isCommitment, findOwner, isDecision, isNegated, commitmentClauses } from './rules.js'
 
 test('detects a question mark', () => {
   assert.equal(isQuestion('Who owns the venue?'), true)
@@ -82,4 +82,34 @@ test('curly and straight apostrophes classify the same', () => {
   assert.equal(isNegated('Ravi won’t attend.'), true)
   assert.equal(isCommitment("Ravi doesn't need to resend the file."), false)
   assert.equal(isCommitment('Ravi doesn’t need to resend the file.'), false)
+})
+test('negation affects only its own clause', () => {
+  assert.equal(isCommitment("Ravi won't present, but Asha will send the notes."), true)
+  assert.deepEqual(commitmentClauses("Ravi won't present, but Asha will send the notes."), [
+    'Asha will send the notes.',
+  ])
+  assert.deepEqual(commitmentClauses('I will send the report, not the slides.'), [
+    'I will send the report',
+  ])
+})
+
+test('uncertainty affects only its own clause', () => {
+  assert.deepEqual(
+    commitmentClauses('Maybe we can meet on Monday, but I will send the agenda today.'),
+    ['I will send the agenda today.']
+  )
+})
+
+test('conditional and uncertain promises are not commitments', () => {
+  assert.equal(isCommitment('Ravi will send the file if we get approval.'), false)
+  assert.equal(isCommitment('I might complete the presentation tomorrow.'), false)
+  assert.equal(isCommitment('We could finish the report by Friday.'), false)
+})
+
+test('several commitments in one sentence are all found', () => {
+  assert.deepEqual(
+    commitmentClauses('Ravi will send the notes, and Priya will book the venue.'),
+    ['Ravi will send the notes', 'Priya will book the venue.']
+  )
+  assert.deepEqual(commitmentClauses('Who will send the report?'), [])
 })

@@ -1,5 +1,5 @@
 import { splitSentences } from './sentences.js'
-import { isQuestion, isDecision, isCommitment, findOwner } from './rules.js'
+import { isQuestion, isDecision, commitmentClauses, findOwner } from './rules.js'
 import { findDeadline } from './dates.js'
 import { calculateScore } from './scoring.js'
 
@@ -46,17 +46,22 @@ export function analyzeMeeting(meeting) {
       seen.add(key)
       decisions.push({ text: s.text, ...evidence })
       candidates.push({ kind: 'decision', order, text: s.text })
-    } else if (isCommitment(s.text)) {
-      seen.add(key)
-      tasks.push({
-        id: `task-${tasks.length + 1}`,
-        description: s.text,
-        owner: findOwner(s.text, participants),
-        deadline: findDeadline(s.text, date),
-        status: 'pending',
-        ...evidence,
-      })
-      candidates.push({ kind: 'task', order, text: s.text })
+        } else {
+      const clauses = commitmentClauses(s.text)
+      if (clauses.length > 0) {
+        seen.add(key)
+        for (const clause of clauses) {
+          tasks.push({
+            id: `task-${tasks.length + 1}`,
+            description: clause,
+            owner: findOwner(clause, participants),
+            deadline: findDeadline(clause, date),
+            status: 'pending',
+            ...evidence,
+          })
+        }
+        candidates.push({ kind: 'task', order, text: s.text })
+      }
     }
   })
 

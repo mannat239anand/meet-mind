@@ -86,3 +86,29 @@ test('summary keeps at most three sentences in spoken order', () => {
   assert.equal(r.decisions.length, 4)
   assert.equal(r.summary, 'We decided on plan one. We decided on plan two. We decided on plan three.')
 })
+test('owner and deadline come from the committing clause', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi', 'Asha'],
+    segments: [
+      { id: 1, start: 0, end: 4, text: "Ravi won't present, but Asha will send the notes by Friday." },
+    ],
+  })
+  assert.equal(r.tasks.length, 1)
+  assert.equal(r.tasks[0].owner, 'Asha')
+  assert.equal(r.tasks[0].deadline, '2026-12-25')
+  assert.equal(r.tasks[0].segmentId, 1)
+  assert.equal(r.tasks[0].timestamp, 0)
+})
+
+test('two commitments in one sentence become two tasks', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi', 'Priya'],
+    segments: [{ id: 3, start: 8, end: 12, text: 'Ravi will send the notes, and Priya will book the venue.' }],
+  })
+  assert.equal(r.tasks.length, 2)
+  assert.deepEqual(r.tasks.map((t) => t.owner), ['Ravi', 'Priya'])
+  assert.deepEqual(r.tasks.map((t) => t.id), ['task-1', 'task-2'])
+  assert.ok(r.tasks.every((t) => t.segmentId === 3 && t.timestamp === 8))
+})
