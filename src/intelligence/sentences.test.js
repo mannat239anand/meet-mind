@@ -31,3 +31,33 @@ test('does not split decimals and handles missing segments', () => {
   assert.equal(result.length, 1)
   assert.deepEqual(splitSentences(undefined), [])
 })
+test('does not split after titles', () => {
+  const r = splitSentences([{ id: 1, start: 0, end: 3, text: 'Dr. Rao will send the report.' }])
+  assert.equal(r.length, 1)
+  assert.equal(r[0].text, 'Dr. Rao will send the report.')
+  assert.equal(
+    splitSentences([{ id: 2, start: 0, end: 3, text: 'Dr. Rao and Mr. Shah met Prof. Iyer.' }]).length,
+    1
+  )
+})
+
+test('does not split after e.g. or i.e.', () => {
+  const r = splitSentences([
+    { id: 1, start: 0, end: 5, text: 'Use e.g. the new form. Then i.e. the old one is retired.' },
+  ])
+  assert.equal(r.length, 2)
+})
+
+test('keeps emails, URLs and version numbers intact', () => {
+  const r = splitSentences([
+    { id: 1, start: 0, end: 5, text: 'Email ravi@example.com about version 2.1.3 at https://example.com/a.b today.' },
+  ])
+  assert.equal(r.length, 1)
+})
+
+test('splits on the Hindi danda and preserves Unicode', () => {
+  const r = splitSentences([{ id: 1, start: 0, end: 5, text: 'रवि रिपोर्ट भेजेगा। We will meet on Monday.' }])
+  assert.equal(r.length, 2)
+  assert.equal(r[0].text, 'रवि रिपोर्ट भेजेगा।')
+  assert.equal(r[1].text, 'We will meet on Monday.')
+})

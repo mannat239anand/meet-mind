@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isQuestion, isCommitment, findOwner, isDecision } from './rules.js'
+import { isQuestion, isCommitment, findOwner, isDecision, isNegated } from './rules.js'
 
 test('detects a question mark', () => {
   assert.equal(isQuestion('Who owns the venue?'), true)
@@ -74,4 +74,12 @@ test('questions, negation and uncertainty are not decisions', () => {
 
 test('a plain commitment is not a decision', () => {
   assert.equal(isDecision('Ravi will send the notes.'), false)
+})
+test('curly and straight apostrophes classify the same', () => {
+  assert.equal(isCommitment("I'll send the report."), true)
+  assert.equal(isCommitment('I’ll send the report.'), true)
+  assert.equal(isNegated("Ravi won't attend."), true)
+  assert.equal(isNegated('Ravi won’t attend.'), true)
+  assert.equal(isCommitment("Ravi doesn't need to resend the file."), false)
+  assert.equal(isCommitment('Ravi doesn’t need to resend the file.'), false)
 })

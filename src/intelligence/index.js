@@ -1,8 +1,70 @@
-// Member 3. These functions will be synchronous and operate on local data.
-export function analyzeMeeting(_meeting) {
-  throw new Error('Meeting analysis is not implemented yet.')
+import { splitSentences } from './sentences.js'
+import { isQuestion, isDecision, isCommitment, findOwner } from './rules.js'
+import { findDeadline } from './dates.js'
+import { calculateScore } from './scoring.js'
+
+export { calculateScore }
+
+// Lowercase and strip punctuation so repeated sentences compare as equal.
+function dedupeKey(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim()
 }
 
-export function calculateScore(_tasks) {
-  throw new Error('Task scoring is not implemented yet.')
+// Extractive summary: up to 3 original sentences, decisions first,
+// then commitments, shown in the order they were spoken.
+function buildSummary(candidates) {
+  const decisions = candidates.filter((c) => c.kind === 'decision')
+  const commitments = candidates.filter((c) => c.kind === 'task')
+  return [...decisions, ...commitments]
+    .slice(0, 3)
+    .sort((a, b) => a.order - b.order)
+    .map((c) => c.text)
+    .join(' ')
+}
+
+export function analyzeMeeting(meeting) {
+  const sentences = splitSentences(meeting?.segments)
+  const participants = meeting?.participants
+  const date = meeting?.date
+
+  const tasks = []
+  const decisions = []
+  const questions = []
+  const candidates = []
+  const seen = new Set()
+
+  sentences.forEach((s, order) => {
+    const key = dedupeKey(s.text)
+    if (!key || seen.has(key)) return
+
+    const evidence = { segmentId: s.segmentId, timestamp: s.timestamp }
+
+    if (isQuestion(s.text)) {
+      seen.add(key)
+      questions.push({ text: s.text, ...evidence })
+    } else if (isDecision(s.text)) {
+      seen.add(key)
+      decisions.push({ text: s.text, ...evidence })
+      candidates.push({ kind: 'decision', order, text: s.text })
+    } else if (isCommitment(s.text)) {
+      seen.add(key)
+      tasks.push({
+        id: `task-${tasks.length + 1}`,
+        description: s.text,
+        owner: findOwner(s.text, participants),
+        deadline: findDeadline(s.text, date),
+        status: 'pending',
+        ...evidence,
+      })
+      candidates.push({ kind: 'task', order, text: s.text })
+    }
+  })
+
+  return {
+    summary: buildSummary(candidates),
+    tasks,
+    decisions,
+    questions,
+    accountabilityScore: calculateScore(tasks),
+  }
 }
