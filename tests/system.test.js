@@ -193,3 +193,75 @@ test('storage exhaustion rolls back both the edited meeting and its PDF', async 
   assert.equal((await listMeetings())[0].title, sample.title)
   assert.deepEqual(await (await archivedPDF(sample.id)).arrayBuffer(), await initial.arrayBuffer())
 })
+
+test('live captions are temporary and late events cannot overwrite a new session', async () => {
+  const captions = []
+  const calls = []
+  const blob = new Blob(['fixture'])
+  const { getSnapshot: app } = createWorkspace({
+    ...dependencies,
+    async startRecording({ onPartialText }) {
+      captions.push(onPartialText)
+      return {
+        pause() {
+          calls.push('pause')
+        },
+        resume() {
+          calls.push('resume')
+        },
+        stop() {
+          calls.push('stop')
+          return blob
+        },
+        cancel() {
+          calls.push('cancel')
+        },
+      }
+    },
+  })
+  const first = await app().startRecording()
+  assert.equal(app().recording, true)
+  captions[0]('Draft only')
+  assert.equal(app().liveText, 'Draft only')
+  await assert.rejects(app().startRecording(), /cancel/)
+  await assert.rejects(app().process(blob, details), /cancel/)
+  first.pause()
+  first.resume()
+  assert.equal(await first.stop(), blob)
+  assert.equal(app().liveText, '')
+  const second = await app().startRecording()
+  captions[1]('Second draft')
+  captions[0]('Too late')
+  assert.equal(app().liveText, 'Second draft')
+  await app().clear()
+  await assert.rejects(second.stop(), /ended/)
+  captions[1]('Also too late')
+  assert.equal(app().liveText, '')
+  assert.equal(app().recording, false)
+  assert.deepEqual(calls, ['pause', 'resume', 'stop', 'cancel'])
+  assert.deepEqual(await listMeetings(), [])
+})
+
+test('a failed stop releases the workspace and clears provisional text', async () => {
+  let send
+  const { getSnapshot: app } = createWorkspace({
+    ...dependencies,
+    async startRecording({ onPartialText }) {
+      send = onPartialText
+      return {
+        async stop() {
+          throw new Error('Microphone disconnected')
+        },
+      }
+    },
+  })
+  const controls = await app().startRecording()
+  send('Draft')
+  await assert.rejects(controls.stop(), /disconnected/)
+  assert.equal(app().message, 'Microphone disconnected')
+  assert.equal(app().busy, false)
+  assert.equal(app().recording, false)
+  assert.equal(app().liveText, '')
+  await app().process(new Blob(['fixture']), details)
+  assert.equal(app().meeting.transcript, transcript.transcript)
+})

@@ -10,6 +10,8 @@ Keep the default export `Workspace({ app })` in `src/ui/Workspace.jsx`. Member 4
 | --- | --- |
 | `app.meeting` | Current meeting or null |
 | `app.audio` | Temporary audio Blob or null |
+| `app.recording` | True while recorder controls are active, including when paused. Disable unrelated meeting actions during recording. |
+| `app.liveText` | Latest provisional caption. Render as plain text and replace it on every update. |
 | `app.history` | List of saved meetings, initially empty |
 | `app.busy`, `app.message` | Boolean processing state and visible status text |
 
@@ -25,9 +27,12 @@ Keep the default export `Workspace({ app })` in `src/ui/Workspace.jsx`. Member 4
 
 Meeting details contain `title`, `date` (local YYYY-MM-DD) and `participants` (an array of names). A meeting combines its unique `id`, those details, the transcription fields and the analysis fields.
 
+For microphone input, keep the controls returned by `await app.startRecording()` in a React ref. Use those controls for pause and resume. On Stop, await `controls.stop()` and pass its Blob to `await app.process(blob, details)`. On Cancel, await `controls.cancel()` and skip processing. Clear the ref in either case. Await `app.clear()` when closing the session. It also cancels any active recorder. Ask before discarding unsaved edits.
+
 ## Member 2 · src/audio/index.js
 
-- `startRecording()` resolves to controls named `pause`, `resume`, `stop` and `cancel`. Calling `stop()` resolves to a Blob. Cancelling discards the recording.
+- `startRecording({ onPartialText } = {})` resolves to controls named `pause`, `resume`, `stop` and `cancel`. Calling `stop()` resolves to a Blob. Cancelling discards the recording. Release microphone tracks on stop, cancellation and failure.
+- Once recording has started, call `onPartialText?.(text)` with the entire current draft as it changes. The controller drops late updates after stop or cancellation. Never save draft text or treat it as the final transcript.
 - `transcribeAudio(blob, onProgress)` sends status text to the callback and resolves to an object with `transcript`, `duration`, `language` and `segments`.
 - Each segment has a unique numeric `id`, `start`, `end` and `text`. All recording times and durations use seconds. Zero is valid.
 
@@ -36,7 +41,7 @@ Meeting details contain `title`, `date` (local YYYY-MM-DD) and `participants` (a
 - `analyzeMeeting(meeting)` takes the meeting details and transcription. It returns `summary` (text), `tasks`, `decisions`, `questions` (arrays) and `accountabilityScore`.
 - Each task has `id`, `description`, `owner`, `deadline`, `status`, `segmentId` and `timestamp`. Use null for a missing owner or deadline. Deadlines use local YYYY-MM-DD. Initial task status is `pending`, completed status is `done`.
 - Decisions and questions contain `text`, `segmentId` and `timestamp`. Use the original segment ID and start time for evidence.
-- `calculateScore(tasks)` returns a whole percentage of filled owner and deadline fields or null for no tasks. Both analysis exports are synchronous.
+- `calculateScore(tasks)` returns a whole percentage of filled owner and deadline fields or null for no tasks. Keep scoring synchronous. Analysis may return a result or a promise.
 
 ## Member 4 · src/system/index.js and src/App.jsx
 
@@ -63,8 +68,8 @@ The original names above still work. Use these additions when the controller and
 | `app.clearAll(confirmation)` | Clear this site's MeetMind meetings and archived PDFs only after the user types DELETE ALL. |
 | `app.online`, `app.shellCached` | Browser network indicator and production shell registration state. Neither confirms speech model availability. |
 
-Member 2 should return final segments with stable numeric IDs. A speaker label can go in the optional segment field `speaker`. Agree on interim text updates before implementing live captions. The app calls transcribeAudio once a Blob is ready. Runtime speech models need their own explicit caching policy.
+Member 2 should return final segments with stable numeric IDs. A speaker label can go in the optional segment field `speaker`. The app calls transcribeAudio once a Blob is ready. Runtime speech models need their own explicit caching policy.
 
-Member 3 should return the complete analysis for each new recording. The controller also accepts an asynchronous analysis result. Keep calculateScore synchronous for edits. The controller supplies only non-rejected tasks to that function. Use one unambiguous source segment per linked decision.
+Member 3 should return the complete analysis for each new recording. The controller sends only normalized meeting fields to analysis and strips extra audio fields. The controller supplies only non-rejected tasks to that function. Use one unambiguous source segment per linked decision.
 
 Member 4 owns the production service worker. The build script writes dist/sw.js from the static asset list. It ignores arbitrary runtime requests, private audio and archived PDFs. No API keys are required.

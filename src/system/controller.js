@@ -28,6 +28,7 @@ export function createWorkspace({
   calculateScore,
 }) {
   let snapshot
+  let recorder
   const listeners = new Set()
   function publish(changes) {
     snapshot = { ...snapshot, ...changes }
@@ -36,8 +37,13 @@ export function createWorkspace({
     }
     for (const notify of listeners) notify()
   }
-  async function run(fn) {
+  function requireIdle() {
     if (snapshot.busy) throw new Error('Wait for the current operation to finish.')
+    if (recorder) throw new Error('Stop or cancel the recording first.')
+  }
+
+  async function run(fn) {
+    requireIdle()
     publish({ busy: true })
     try {
       return await fn()
@@ -62,9 +68,48 @@ export function createWorkspace({
   const actions = {
     startRecording: () =>
       run(async () => {
-        const control = await startRecording()
-        publish({ message: 'Recording controls ready.' })
-        return control
+        // A late caption from a cancelled session must never appear in a new one.
+        let controls
+        const source = await startRecording({
+          onPartialText(text) {
+            if (controls && recorder === controls && typeof text === 'string') {
+              publish({ liveText: text })
+            }
+          },
+        })
+        function checkSession() {
+          if (recorder !== controls) throw new Error('This recording has ended.')
+        }
+        async function finish(method) {
+          checkSession()
+          recorder = null
+          publish({ busy: true, recording: false, liveText: '' })
+          try {
+            const result = await source[method]()
+            publish({ message: method === 'stop' ? 'Recording stopped.' : 'Recording discarded.' })
+            if (method === 'stop') return result
+          } catch (err) {
+            publish({ message: friendlyError(err) })
+            throw err
+          } finally {
+            publish({ busy: false })
+          }
+        }
+        controls = {
+          pause() {
+            checkSession()
+            return source.pause()
+          },
+          resume() {
+            checkSession()
+            return source.resume()
+          },
+          stop: () => finish('stop'),
+          cancel: () => finish('cancel'),
+        }
+        recorder = controls
+        publish({ recording: true, liveText: '', message: 'Recording in progress.' })
+        return controls
       }),
     process: (blob, details) =>
       run(async () => {
@@ -74,7 +119,9 @@ export function createWorkspace({
         const result = await transcribeAudio(blob, (message) => publish({ message }))
         if (!result.transcript?.trim())
           throw new Error('No speech detected. Try a clearer recording.')
-        const input = { ...meta, ...result }
+        // Forward text and timestamps only. A recorder may return extra fields.
+        const { transcript, segments, duration, language } = result
+        const input = meetingRecord({ ...meta, transcript, segments, duration, language })
         publish({ message: 'Analyzing meeting…' })
         const analysis = await analyzeMeeting(input)
         const meeting = meetingRecord({ ...input, ...analysis })
@@ -82,7 +129,7 @@ export function createWorkspace({
         return meeting
       }),
     editTask(id, patch) {
-      if (snapshot.busy) throw new Error('Wait for the current operation to finish.')
+      requireIdle()
       try {
         const meeting = editTask(current(), id, patch, calculateScore)
         publish({ meeting, dirty: true, message: 'Unsaved changes.' })
@@ -92,7 +139,7 @@ export function createWorkspace({
       }
     },
     linkDecision(index, previous) {
-      if (snapshot.busy) throw new Error('Wait for the current operation to finish.')
+      requireIdle()
       const meeting = current()
       if (!meeting.decisions[index]) throw new Error('Choose a decision in the open meeting.')
       let replaces
@@ -152,7 +199,10 @@ export function createWorkspace({
         publish({ ...closed, history: [], message: 'All local meetings and PDFs deleted.' })
       }),
     clear() {
-      if (!snapshot.busy) publish({ ...closed, message: 'Ready for a meeting.' })
+      if (snapshot.busy) return
+      const finish = recorder?.cancel()
+      publish({ ...closed, message: 'Ready for a meeting.' })
+      return finish
     },
     search: (filters) => filterMeetings(snapshot.history, filters),
     exportPDF: (options) =>
@@ -190,6 +240,8 @@ export function createWorkspace({
     ...closed,
     history: [],
     busy: false,
+    recording: false,
+    liveText: '',
     today: localDay(),
     dashboard: dashboard([]),
     online: globalThis.navigator?.onLine ?? true,
