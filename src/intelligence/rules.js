@@ -2,14 +2,27 @@ import { normalize } from './text.js'
 
 // Rules that classify a single sentence. Each returns true or false.
 
+const WH_START = /^(who|whom|whose|what|when|where|why|how|which)\b/i
+const AUX_START = /^(can|could|should|would|will|do|does|did|is|are|was|were)\b/i
+// "When the review ends I will..." is a statement: pronoun + modal.
+const PRONOUN_MODAL = /\b(i|we|you|they|he|she)(?:'ll|\s+(?:will|can|must|should|would))\b/i
+
 export function isQuestion(text) {
   const t = normalize(text).trim()
   if (!t) return false
-  // A question mark is the clearest signal.
+  // Punctuation from the transcriber is trusted when it is present.
   if (t.endsWith('?')) return true
-  // Speech-to-text often drops punctuation, so also catch sentences
-  // that start with a question word or auxiliary verb.
-  return /^(who|what|when|where|why|how|which|can|could|should|would|will|do|does|did|is|are|was|were)\b/i.test(t)
+  if (/[.!\u0964\u0965]["')\]]*$/.test(t)) return false
+  // Unpunctuated text: use word patterns.
+  if (/^(do|does)\s+not\b|^(don't|doesn't)\b/i.test(t)) return false
+  if (WH_START.test(t)) {
+    if (t.includes(',')) return false
+    if (PRONOUN_MODAL.test(t)) return false
+    return true
+  }
+  // "Will Smith will email..." starts with a name, not a question.
+  if (/^will\b/i.test(t) && /\bwill\b/i.test(t.slice(4))) return false
+  return AUX_START.test(t)
 }
 
 export function isNegated(text) {
@@ -20,15 +33,15 @@ export function isUncertain(text) {
   return /\b(maybe|perhaps|might|possibly|probably|could|not sure|i think)\b/i.test(normalize(text))
 }
 
-// A commitment: someone says they or another person will do something.
-// Questions, negations and uncertain wording are rejected first.
+// "if we get approval" makes a promise conditional, not confirmed.
+export function isConditional(text) {
+  return /\b(if|unless|provided that|as long as|in case|assuming)\b/i.test(normalize(text))
+}
+
 // Clauses are split at ; but however although though whereas, at ", and",
 // and at ", not", so negation or doubt in one clause cannot reject another.
 const CLAUSE_BREAK =
   /\s*;\s*|\s*,?\s+(?:but|however|although|though|whereas)\s+|\s*,\s+(?=not\b)|\s*,\s+and\s+/i
-
-const COMMIT_VERB =
-  /\b(\w+'ll|will|going to|has to|have to|need to|needs to|must|take care of|responsible for)\b/i
 
 // Splits the ORIGINAL text, so every clause is exact transcript wording.
 export function splitClauses(text) {
@@ -38,30 +51,65 @@ export function splitClauses(text) {
     .filter(Boolean)
 }
 
-// "if we get approval" makes a promise conditional, not confirmed.
-export function isConditional(text) {
-  return /\b(if|unless|provided that|as long as|in case|assuming)\b/i.test(normalize(text))
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function isCommitmentClause(clause) {
+function mentionsParticipant(text, participants) {
+  return (Array.isArray(participants) ? participants : []).some((n) => {
+    const name = normalize(n).trim()
+    return name !== '' && new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i').test(text)
+  })
+}
+
+// Obligations are always actionable. Future markers need extra checks.
+const OBLIGATION = /\b(has to|have to|need to|needs to|must|take care of|responsible for)\b/i
+const FUTURE = /\b(\w+'ll|will|going to)\b/i
+const ADVERBS =
+  /^(?:(?:definitely|also|then|now|soon|just|still|first|really|certainly|personally|surely|again|already)\s+)+/i
+const PEOPLE =
+  /\b(team|group|committee|department|staff|everyone|everybody|someone|anyone|client|customer|vendor|manager|lead|designer|developer|engineer|intern|mentor|organizers?|owner|board)s?\b/i
+
+// "will" can be a promise or just a prediction about the world.
+function isActionableFuture(c, participants) {
+  const m = FUTURE.exec(c)
+  if (!m) return false
+  const marker = m[1].toLowerCase()
+  const stem = marker.endsWith("'ll") ? m[1].slice(0, -3) : ''
+  const after = c.slice(m.index + m[0].length).trim().replace(ADVERBS, '')
+
+  // "going to Delhi" is movement; "going to send" is a plan.
+  if (marker === 'going to') {
+    if (/^(be|the|a|an|my|our|your|his|her|their|this|that|these|those)\b/i.test(after)) return false
+    if (/^[A-Z]/.test(after)) return false
+  }
+  // States and events, not actions: "will be", "will rain", "will happen".
+  if (/^(be|being|been|rain|snow|cost|happen|occur|become|remain|take place)\b/i.test(after)) return false
+
+  // Things cannot promise: "The meeting will..." or "Next Friday will...".
+  const subject = (c.slice(0, m.index) + stem).trim()
+  if (/^(the|this|that|these|those|next|last|it|there)\b/i.test(subject)) {
+    return PEOPLE.test(subject) || mentionsParticipant(subject, participants)
+  }
+  return true
+}
+
+function isCommitmentClause(clause, participants) {
   const c = normalize(clause)
   if (isNegated(c) || isUncertain(c) || isConditional(c)) return false
-  return COMMIT_VERB.test(c)
+  if (OBLIGATION.test(c)) return true
+  return isActionableFuture(c, participants)
 }
 
 // Returns every clause in the sentence that is a real commitment.
 // Questions are rejected at the sentence level.
-export function commitmentClauses(text) {
+export function commitmentClauses(text, participants) {
   if (isQuestion(text)) return []
-  return splitClauses(text).filter(isCommitmentClause)
+  return splitClauses(text).filter((c) => isCommitmentClause(c, participants))
 }
 
-export function isCommitment(text) {
-  return commitmentClauses(text).length > 0
-}
-
-function escapeRegExp(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export function isCommitment(text, participants) {
+  return commitmentClauses(text, participants).length > 0
 }
 
 // Returns the one participant named in the sentence, or null.

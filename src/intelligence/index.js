@@ -47,7 +47,7 @@ export function analyzeMeeting(meeting) {
       decisions.push({ text: s.text, ...evidence })
       candidates.push({ kind: 'decision', order, text: s.text })
         } else {
-      const clauses = commitmentClauses(s.text)
+      const clauses = commitmentClauses(s.text, participants)
       if (clauses.length > 0) {
         seen.add(key)
         for (const clause of clauses) {

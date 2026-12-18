@@ -112,3 +112,17 @@ test('two commitments in one sentence become two tasks', () => {
   assert.deepEqual(r.tasks.map((t) => t.id), ['task-1', 'task-2'])
   assert.ok(r.tasks.every((t) => t.segmentId === 3 && t.timestamp === 8))
 })
+test('predictions and scheduled events do not become tasks', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: 'The server will be offline tomorrow.' },
+      { id: 2, start: 3, end: 6, text: 'The meeting will start at 10 AM.' },
+      { id: 3, start: 6, end: 9, text: 'Ravi will send the notes by Friday.' },
+    ],
+  })
+  assert.equal(r.tasks.length, 1)
+  assert.equal(r.tasks[0].owner, 'Ravi')
+  assert.equal(r.tasks[0].segmentId, 3)
+})

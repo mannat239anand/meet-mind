@@ -113,3 +113,65 @@ test('several commitments in one sentence are all found', () => {
   )
   assert.deepEqual(commitmentClauses('Who will send the report?'), [])
 })
+test('predictions, observations and scheduled events are not commitments', () => {
+  for (const s of [
+    'The server will be offline tomorrow.',
+    'Next Friday will be a holiday.',
+    'We are going to Delhi.',
+    'The meeting will start at 10 AM.',
+  ]) {
+    assert.equal(isCommitment(s), false, s)
+  }
+})
+
+test('real commitments and obligations still work', () => {
+  for (const s of [
+    'Ravi will send the notes by Friday.',
+    "I'll book the venue.",
+    'We are going to send the invoice today.',
+    'Someone needs to update the budget.',
+    'The report must be sent by Friday.',
+    'The client will send the contract.',
+  ]) {
+    assert.equal(isCommitment(s), true, s)
+  }
+})
+
+test('a participant name can be the subject after "The"', () => {
+  assert.equal(isCommitment('The new hire Meera will send the notes.', ['Meera']), true)
+  assert.equal(isCommitment('The new hire Meera will send the notes.'), false)
+})
+
+test('recognises questions, with and without punctuation', () => {
+  for (const s of [
+    'Who will send the report?',
+    'Can Ravi finish the presentation?',
+    'When is the next meeting?',
+    'Who is booking the venue',
+    'when will we meet',
+  ]) {
+    assert.equal(isQuestion(s), true, s)
+  }
+})
+
+test('statements that start with a question word are not questions', () => {
+  for (const s of [
+    'When the review ends, I will email the notes.',
+    'Will Smith will email the notes.',
+    'Do not send the invoice.',
+    "Don't send the invoice.",
+  ]) {
+    assert.equal(isQuestion(s), false, s)
+  }
+})
+
+test('the same statements without punctuation are still not questions', () => {
+  for (const s of [
+    'When the review ends, I will email the notes',
+    'When the review ends I will email the notes',
+    'Will Smith will email the notes',
+    'Do not send the invoice',
+  ]) {
+    assert.equal(isQuestion(s), false, s)
+  }
+})
