@@ -1,33 +1,49 @@
 # MeetMind
 
-React and Vite base project for the four-person meeting assistant team.
+MeetMind is a browser-based meeting assistant. This branch provides local meeting storage, PDF minutes, task and decision data, the integration controller and an offline production shell. It contains no AWS resources.
 
 ## Run locally
 
-Use Node.js 24 LTS and npm. From the directory containing package.json, run
+Use Node.js 24 LTS and npm. Run these commands in the folder containing package.json.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the Local URL printed by Vite. The page should show **MeetMind** and a base project status. Press Ctrl+C to stop the server.
+Open the Local URL printed by Vite. The initial workspace on this branch only shows a heading and status. The interactive screens, recorder, transcription and analysis are separate team modules. Those controls will work once the team changes are integrated.
 
-- `npm run lint` checks the source files.
-- `npm run build` creates the production files under `dist/`.
-- `npm run preview` serves the most recent production build locally.
+## Verify a change
 
-## File ownership
+```sh
+npm run lint
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
 
-| Member | Area | Files |
+The last command runs isolated browser checks against development and production servers on ports 5191 and 4191. When Chrome is already installed, macOS and Linux users can skip the Chromium download and use `PW_CHANNEL=chrome npm run test:browser`. Tests use fictional meetings and disposable browser profiles.
+
+To check offline startup, run `npm run preview` after building. Visit the root URL while online and wait for the service worker to activate. Turn on offline mode in browser developer tools, then reload the same URL. The static shell and PDF libraries should load. Development mode does not install this worker. Close existing preview tabs to let a newer build activate.
+
+Speech models are separate downloads. Verify transcription offline only after the audio team integrates and tests its model cache.
+
+## Working together
+
+| Member | Branch | Files |
 | --- | --- | --- |
-| 1 | Screens and controls | `src/ui/` |
-| 2 | Audio and transcription | `src/audio/` |
-| 3 | Meeting analysis | `src/intelligence/` |
-| 4 | Shared setup and integration | `src/App.jsx`, `src/system/`, dependencies and configuration |
+| 1 · Interface | `feature/frontend` | `src/ui/` |
+| 2 · Audio | `feature/audio-ai` | `src/audio/` |
+| 3 · Analysis | `feature/nlp-engine` | `src/intelligence/` |
+| 4 · Integration | `feature/aws-database` | `src/App.jsx`, `src/system/`, shared dependencies, build and CI |
 
-Read [the shared contract](docs/contract.md) before adding features. Coordinate shared package changes with Member 4 and keep the lockfile in sync.
+Read [the shared contract](docs/contract.md) before connecting features. Target `develop` for integration. The checks workflow runs on feature and fix branch pushes and pull requests into develop or main.
 
-This version only loads the workspace shell. The other functions are placeholders. No meeting feature, model download, AWS service or API key is required to start it.
+## Local data and recovery
 
-Keep recordings, transcripts, exports, private meeting details and credentials out of Git. Check `git status` before committing.
+A successful save writes the meeting and current PDF together in IndexedDB. Saving again replaces that meeting's previous PDF. Exporting downloads a separate file. Raw audio stays in memory until the meeting closes. No meeting data goes into the static asset cache.
+
+History belongs to the exact site and browser profile. Development and preview use different ports and have independent histories. Clearing site data, using a temporary profile or running out of device storage can affect local records. Download important minutes before clearing browser data. Deleting a meeting does not remove copies already downloaded. Use a trusted browser profile. Browser storage is not an encrypted vault.
+
+Keep private recordings, transcripts, exports and credentials out of Git, tests and coding assistants.

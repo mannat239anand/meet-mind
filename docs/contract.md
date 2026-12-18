@@ -1,6 +1,6 @@
 # MeetMind shared contract
 
-These names let the four members work independently. The base only renders the workspace heading and status. Feature placeholders throw or reject with an unavailable message until their owners implement them. Do not treat a placeholder as a successful action.
+These names let the four members work independently. Member 4 supplies a live app object. The base UI still renders only the heading and status. The audio and analysis functions throw until their owners implement them. Catch failures in event handlers and display app.message. Disable repeated actions while app.busy is true.
 
 ## Member 1 · Workspace
 
@@ -13,7 +13,7 @@ Keep the default export `Workspace({ app })` in `src/ui/Workspace.jsx`. Member 4
 | `app.history` | List of saved meetings, initially empty |
 | `app.busy`, `app.message` | Boolean processing state and visible status text |
 
-| Action | Intended result after integration |
+| Action | Result |
 | --- | --- |
 | `app.startRecording()` | Request recorder controls after user consent |
 | `app.process(blob, details)` | Process a local file or recording with the supplied meeting details |
@@ -41,7 +41,30 @@ Meeting details contain `title`, `date` (local YYYY-MM-DD) and `participants` (a
 ## Member 4 · src/system/index.js and src/App.jsx
 
 - `saveMeeting(meeting)`, `listMeetings()` and `deleteMeeting(id)` are asynchronous. Store tasks inside each meeting. Saving an existing ID updates that meeting.
-- `exportMeeting(meeting)` is the intended PDF export entry point.
+- `exportMeeting(meeting)` downloads minutes for the current meeting without saving it to history.
 - Keep raw audio in memory only. Closing a meeting releases audio. Saved text and timestamps should remain usable without playback. Do not send meeting data to cloud services.
 
-The base includes dependencies for local transcription, date parsing and browser storage. No model assets, meeting content or remote integrations are included.
+## Additional app controls
+
+The original names above still work. Use these additions when the controller and interface branches meet.
+
+| Member 1 can use | Expected behaviour |
+| --- | --- |
+| `app.dirty` | Ask about unsaved edits before opening, clearing or replacing the current meeting. |
+| `app.refresh()` | Reload saved history from this browser. History is also loaded on startup. |
+| `app.search({ query, from, to })` | Search titles, with optional inclusive local dates. Returns matching history rows. |
+| `app.editTask(id, { review })` | Set review to unreviewed, confirmed or rejected. Rejected items remain reviewable but do not contribute to minutes, reminders or scores. Save after editing. |
+| `app.dashboard` | Saved tasks, pending items, decisions, changes and totals. Totals include meetings, seconds, tasks, completed, pending, overdue and decisions. Each task includes meetingId, meetingTitle and overdue. |
+| `app.dashboard.reminders` | In-app list of pending tasks due today or earlier, sorted by deadline. Recomputed on save, refresh, focus or day change. No emails or scheduled background messages. |
+| `app.linkDecision(index, { meetingId, segmentId })` | Mark a decision in the current meeting as replacing an earlier one. Pass null to remove the link. Save to surface it in dashboard.changes. Only human-confirmed links are tracked. |
+| `app.openArchive(id)`, `app.downloadArchive(id)` | Open the saved PDF in a new tab from a user click or download it. Use download if pop-ups are blocked. |
+| `app.archivedPDF(id)` | Resolve to the saved PDF Blob for a viewer. Revoke temporary viewer URLs on close. |
+| `app.exportPDF({ includeTranscript: true })` | Download current minutes with a transcript. Normal saves and exports leave it out of the PDF. The meeting record retains text and segments. |
+| `app.clearAll(confirmation)` | Clear this site's MeetMind meetings and archived PDFs only after the user types DELETE ALL. |
+| `app.online`, `app.shellCached` | Browser network indicator and production shell registration state. Neither confirms speech model availability. |
+
+Member 2 should return final segments with stable numeric IDs. A speaker label can go in the optional segment field `speaker`. Agree on interim text updates before implementing live captions. The app calls transcribeAudio once a Blob is ready. Runtime speech models need their own explicit caching policy.
+
+Member 3 should return the complete analysis for each new recording. The controller also accepts an asynchronous analysis result. Keep calculateScore synchronous for edits. The controller supplies only non-rejected tasks to that function. Use one unambiguous source segment per linked decision.
+
+Member 4 owns the production service worker. The build script writes dist/sw.js from the static asset list. It ignores arbitrary runtime requests, private audio and archived PDFs. No API keys are required.
