@@ -41,6 +41,10 @@ function section(title) {
 function notes(rows) {
   if (!rows.length) return { text: 'None recorded', color: muted }
   return rows.map((row) => ({
+    // Keep a short utterance with its timestamp. Long paragraphs must still paginate.
+    unbreakable:
+      row.text.length + (row.speaker?.length || 0) <= 240 &&
+      !/[\r\n]/.test(row.text + (row.speaker || '')),
     columns: [
       { text: time(row.timestamp ?? row.start), width: 46, fontSize: 9, color: muted },
       { text: rich((row.speaker ? row.speaker + '  /  ' : '') + row.text) },
