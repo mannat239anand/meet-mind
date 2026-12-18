@@ -1,0 +1,47 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local secrets and private meeting materials
+.env
+.env.*
+!.env.example
+recordings/
+transcripts/
+meeting-exports/
+*.wav
+*.mp3
+*.webm
+*.ogg
+*.opus
+*.aac
+*.mp4
+*.m4a
+*.flac
+*.mov
+*.pdf
+
+# Downloaded speech model files
+*.onnx
+*.onnx_data

@@ -1,0 +1,22 @@
+.workspace {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  padding: 2rem;
+  text-align: center;
+}
+
+.workspace h1 {
+  margin: 1rem 0 0.5rem;
+  font-size: clamp(2.5rem, 6vw, 4rem);
+  letter-spacing: -0.055em;
+  line-height: 1.1;
+}
+
+.workspace p {
+  max-width: 36ch;
+  margin: 0;
+  line-height: 1.6;
+  color: #526962;
+}
