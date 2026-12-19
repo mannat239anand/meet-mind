@@ -456,7 +456,9 @@ export default function Workspace({ app }) {
   const [localBusy, setLocalBusy] = useState(false)
 
   // New Meeting form state
-  const [analysisMode, setAnalysisMode] = useState('ollama')
+  const [analysisMode, setAnalysisMode] = useState(import.meta.env.VITE_DEFAULT_ANALYSIS_MODE === 'hosted' ? 'hosted' : 'ollama')
+  const [cloudConsent, setCloudConsent] = useState(false)
+  const [hostedStatus, setHostedStatus] = useState(null)
   const [llmStatus, setLlmStatus] = useState(null)
   const [title, setTitle] = useState('')
   const [date, setDate] = useState(getLocalDateString)
@@ -587,6 +589,7 @@ export default function Workspace({ app }) {
     if (nextView === 'new' && view !== 'new') {
       setTitle(''); setDate(getLocalDateString()); setParticipantsText('')
       setSelectedFile(null); setRecordedBlob(null); setRecordedDuration(0)
+      setCloudConsent(false)
       setConsentChecked(false); setRecSeconds(0); setRecError(''); setAudioSourceMode('file')
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
@@ -774,9 +777,15 @@ export default function Workspace({ app }) {
       return
     }
 
+    if (analysisMode === 'hosted' && !cloudConsent) {
+      showError('Hosted analysis permission required', new Error('Confirm that meeting details and transcript text may be sent to Groq.'))
+      return
+    }
+
     const details = {
       title: trimmedTitle,
       analysisMode,
+      cloudConsent,
       date,
       participants: parsedParticipants,
     }
@@ -1598,10 +1607,28 @@ export default function Workspace({ app }) {
         <h2 id="mm-analysis-heading">Meeting analysis</h2>
         <label className="mm-label" htmlFor="mm-analysis-mode">Analysis method</label>
         <select id="mm-analysis-mode" className="mm-select" value={analysisMode} disabled={actionDisabled} onChange={event => setAnalysisMode(event.target.value)}>
-          <option value="ollama">Ollama LLM — local summaries and task extraction</option>
+          <option value="hosted">Hosted LLM — Groq Free plan</option>
+          <option value="ollama" disabled={import.meta.env.VITE_LOCAL_OLLAMA_ENABLED === 'false'}>Ollama LLM — local summaries and task extraction</option>
           <option value="local">Local rules — limited extraction accuracy</option>
         </select>
-        <p className="mm-hint">Ollama runs on this computer. No API key is needed. Keep Ollama and this app server running. Analysis never switches methods silently.</p>
+        <p className="mm-hint">Choose hosted analysis to use the app without installing a local LLM. Ollama and local rules process text on this computer. Analysis never switches methods automatically.</p>
+        {analysisMode === 'hosted' && <>
+          <p>Meeting details and transcript text are sent to Groq for analysis. The recording stays in this browser. The app uses a shared Free-plan allowance, so availability is limited.</p>
+          <p className="mm-hint"><a href="https://console.groq.com/docs/your-data" target="_blank" rel="noreferrer">Groq data handling and privacy controls</a></p>
+          <label className="mm-consent-label">
+            <input type="checkbox" checked={cloudConsent} disabled={actionDisabled} onChange={event => setCloudConsent(event.target.checked)} />
+            I agree to send meeting details and transcript text to Groq for analysis.
+          </label>
+          <button type="button" className="mm-btn mm-btn-secondary" disabled={actionDisabled}
+            onClick={() => runAction('Could not check hosted analysis', async () => {
+              const response = await fetch('/api/hosted/status')
+              if (!response.ok) throw new Error('Hosted analysis is unavailable. Ask the app owner to check the backend.')
+              setHostedStatus(await response.json())
+            })}>Check hosted analysis</button>
+          <p role="status">{hostedStatus
+            ? hostedStatus.ready ? 'Hosted analysis is configured. Shared free limits apply.' : hostedStatus.message
+            : 'Select Check hosted analysis to check provider configuration.'}</p>
+        </>}
         {analysisMode === 'ollama' && <>
           <button type="button" className="mm-btn mm-btn-secondary" disabled={actionDisabled}
             onClick={() => runAction('Could not check Ollama', async () => {
@@ -1840,7 +1867,7 @@ export default function Workspace({ app }) {
                       </button>
                     </div>
 
-                    <p className="mm-hint">Stop recording, then select Process meeting to transcribe and generate minutes on this device.</p>
+                    <p className="mm-hint">Stop recording, then select Process meeting to transcribe audio locally and generate minutes using the selected analysis method.</p>
                   </>
                 )}
 
@@ -1887,7 +1914,7 @@ export default function Workspace({ app }) {
           <button
             type="submit"
             className="mm-btn mm-btn-primary"
-            disabled={formDisabled || isRecordingActive || !activeAudioBlob || !title.trim()}
+            disabled={formDisabled || isRecordingActive || !activeAudioBlob || !title.trim() || (analysisMode === 'hosted' && !cloudConsent)}
           >
             {isBusy ? 'Processing…' : 'Process meeting'}
           </button>
@@ -2105,14 +2132,21 @@ export default function Workspace({ app }) {
 
         <div className="mm-summary-card">
           <h2>Summary</h2>
-          {typeof safeApp.reanalyze === 'function' && <button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" disabled={actionDisabled}
+          {typeof safeApp.reanalyze === 'function' && import.meta.env.VITE_LOCAL_OLLAMA_ENABLED !== 'false' && <button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" disabled={actionDisabled}
             onClick={() => {
               if (window.confirm('Replace the current summary, tasks, decisions and open questions with a new Ollama analysis? Task edits will be replaced. Saved history changes only when you save.')) {
                 runAction('Could not reanalyse meeting', () => safeApp.reanalyze('ollama'))
               }
             }}>Reanalyse with Ollama</button>}
+          {typeof safeApp.reanalyze === 'function' && <button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" disabled={actionDisabled}
+            onClick={() => {
+              if (window.confirm('Send this meeting transcript and details to Groq for hosted analysis and replace the current summary and suggestions? Task edits will be replaced. Saved history changes only when you save.')) {
+                runAction('Could not reanalyse meeting', () => safeApp.reanalyze('hosted', { cloudConsent: true }))
+              }
+            }}>Reanalyse with hosted LLM</button>}
 
-              <p className="mm-hint">Analysis method — {meeting.analysisMode === 'ollama' ? `Ollama · ${meeting.analysisModel || 'local model'}` : 'Local rules · limited accuracy'}</p>
+
+              <p className="mm-hint">Analysis method — {meeting.analysisMode === 'hosted' ? 'Hosted Groq · ' + (meeting.analysisModel || 'hosted model') : meeting.analysisMode === 'ollama' ? `Ollama · ${meeting.analysisModel || 'local model'}` : 'Local rules · limited accuracy'}</p>
           <p>{meeting.summary ? meeting.summary : 'No summary was provided for this meeting.'}</p>
           {meeting.analysisState === 'failed' && <p role="status" className="mm-rejected-note">Analysis has not completed. Empty lists do not mean there were no tasks, decisions or open questions.</p>}
           {meeting.analysisWarnings?.length > 0 && <details className="mm-hint">
@@ -2583,7 +2617,11 @@ export default function Workspace({ app }) {
         <details><summary>View retained transcript</summary><p>{safeApp.analysisDraft.meeting.transcript}</p></details>
         <div className="mm-form-actions">
           <button type="button" className="mm-btn mm-btn-primary" disabled={actionDisabled}
-            onClick={() => runAction('Could not retry analysis', () => safeApp.retryAnalysis(), { openResultsOnResolve: true })}>Retry analysis</button>
+            onClick={() => {
+              const hostedDraft = safeApp.analysisDraft.mode === 'hosted'
+              if (hostedDraft && !window.confirm('Send this retained transcript and meeting details to Groq again for hosted analysis?')) return
+              runAction('Could not retry analysis', () => safeApp.retryAnalysis({ cloudConsent: hostedDraft }), { openResultsOnResolve: true })
+            }}>Retry analysis</button>
           <button type="button" className="mm-btn mm-btn-secondary" disabled={actionDisabled}
             onClick={() => runAction('Could not open transcript', () => safeApp.openTranscriptDraft(), { openResultsOnResolve: true })}>Open transcript to save</button>
           <button type="button" className="mm-btn mm-btn-ghost" disabled={actionDisabled}

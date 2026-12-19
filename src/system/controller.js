@@ -68,12 +68,12 @@ export function createWorkspace({
     return m
   }
   const closed = { meeting: null, audio: null, dirty: false }
-  function retainDraft(meeting, audio, mode, error = '') {
-    draft = { meeting, audio, mode, error }
-    publish({ analysisDraft: { meeting, error } })
+  function retainDraft(meeting, audio, mode, error = '', cloudConsent = false) {
+    draft = { meeting, audio, mode, error, cloudConsent }
+    publish({ analysisDraft: { meeting, error, mode } })
   }
-  async function finishAnalysis(input, audio, mode) {
-    const analysis = await analyzeMeeting(input, { mode })
+  async function finishAnalysis(input, audio, mode, cloudConsent = false) {
+    const analysis = await analyzeMeeting(input, { mode, cloudConsent })
     const meeting = meetingRecord({ ...input, ...analysis })
     draft = null
     publish({ meeting, audio, dirty: true, analysisDraft: null, message: meeting.analysisState === 'partial' ? 'Analysis ready with review notices. Check flagged items before saving.' : 'Review the results before saving.' })
@@ -145,6 +145,7 @@ export function createWorkspace({
       }),
     process: (blob, details) =>
       run(async () => {
+        if (details?.analysisMode === 'hosted' && details.cloudConsent !== true) throw new Error('Confirm permission to send the transcript to Groq before hosted analysis.')
         if (!blob?.size) throw new Error('Choose a non-empty recording.')
         const meta = meetingRecord({ ...details, id: crypto.randomUUID() })
         publish({ message: 'Transcribing recording…' })
@@ -155,26 +156,28 @@ export function createWorkspace({
         const { transcript, segments, duration, language } = result
         const input = meetingRecord({ ...meta, transcript, segments, duration, language })
         publish({ message: 'Analyzing meeting…' })
-        const mode = details.analysisMode === 'ollama' ? 'ollama' : 'local'
-        publish({ message: mode === 'ollama' ? 'Ollama is generating meeting minutes locally…' : 'Analyzing with local rules…' })
-        retainDraft(input, blob, mode)
+        const mode = ['ollama', 'hosted'].includes(details.analysisMode) ? details.analysisMode : 'local'
+        const cloudConsent = details.cloudConsent === true
+        publish({ message: mode === 'hosted' ? 'Generating meeting minutes with the hosted provider…' : mode === 'ollama' ? 'Ollama is generating meeting minutes locally…' : 'Analyzing with local rules…' })
+        retainDraft(input, blob, mode, '', cloudConsent)
         try {
-          return await finishAnalysis(input, blob, mode)
+          return await finishAnalysis(input, blob, mode, cloudConsent)
         } catch (err) {
-          retainDraft(input, blob, mode, friendlyError(err))
+          retainDraft(input, blob, mode, friendlyError(err), cloudConsent)
           throw err
         }
       }),
-    retryAnalysis: () =>
+    retryAnalysis: (options = {}) =>
       run(async () => {
         if (!draft) throw new Error('There is no transcribed draft to retry.')
         const pending = draft
+        if (pending.mode === 'hosted' && options.cloudConsent !== true) throw new Error('Confirm permission before retrying hosted analysis.')
         if (snapshot.dirty && snapshot.meeting && snapshot.meeting.id !== pending.meeting.id) throw new Error('Save or close the current meeting before retrying the retained transcript.')
         publish({ message: 'Retrying analysis using the retained transcript…' })
         try {
-          return await finishAnalysis(pending.meeting, pending.audio, pending.mode)
+          return await finishAnalysis(pending.meeting, pending.audio, pending.mode, options.cloudConsent === true)
         } catch (err) {
-          retainDraft(pending.meeting, pending.audio, pending.mode, friendlyError(err))
+          retainDraft(pending.meeting, pending.audio, pending.mode, friendlyError(err), pending.cloudConsent)
           throw err
         }
       }),
@@ -189,7 +192,7 @@ export function createWorkspace({
       if (snapshot.dirty && snapshot.meeting) throw new Error('Save or close the current meeting before opening the retained transcript.')
       const pending = draft
       const meeting = meetingRecord({
-        ...pending.meeting, analysisMode: pending.mode === 'ollama' ? 'ollama' : 'local',
+        ...pending.meeting, analysisMode: ['ollama', 'hosted'].includes(pending.mode) ? pending.mode : 'local',
         analysisState: 'failed',
         summary: 'Analysis is unavailable. The transcript is retained for review and can be saved or reanalysed.',
         analysisWarnings: [pending.error || 'Analysis has not completed.'],
@@ -198,12 +201,13 @@ export function createWorkspace({
       publish({ meeting, audio: pending.audio, dirty: true, analysisDraft: null, message: 'Transcript opened. Save it or retry analysis.' })
       return meeting
     },
-    reanalyze: (mode = 'ollama') =>
+    reanalyze: (mode = 'ollama', options = {}) =>
       run(async () => {
+        if (mode === 'hosted' && options.cloudConsent !== true) throw new Error('Confirm permission before hosted reanalysis.')
         const existing = current()
-        const input = meetingRecord({ ...existing, summary: '', tasks: [], decisions: [], questions: [], analysisState: 'complete', analysisWarnings: [], analysisSuggestions: [] })
-        publish({ message: 'Ollama is generating meeting minutes locally…' })
-        const analysis = await analyzeMeeting(input, { mode })
+        const input = meetingRecord({ ...existing, analysisMode: 'local', analysisModel: null, analysisProvider: null, summary: '', tasks: [], decisions: [], questions: [], analysisState: 'complete', analysisWarnings: [], analysisSuggestions: [] })
+        publish({ message: mode === 'hosted' ? 'Generating minutes with the hosted provider…' : 'Ollama is generating meeting minutes locally…' })
+        const analysis = await analyzeMeeting(input, { mode, cloudConsent: options.cloudConsent === true })
         const meeting = meetingRecord({ ...input, ...analysis })
         publish({ meeting, dirty: true, message: 'New analysis ready. Review before saving.' })
         return meeting

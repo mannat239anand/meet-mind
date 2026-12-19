@@ -57,8 +57,9 @@ export function meetingRecord(m) {
     duration: seconds(m.duration),
     transcript: text(m.transcript),
     summary: text(m.summary),
-    analysisMode: m.analysisMode === 'ollama' ? 'ollama' : 'local',
+    analysisMode: ['ollama', 'hosted'].includes(m.analysisMode) ? m.analysisMode : 'local',
     analysisModel: text(m.analysisModel) || null,
+    ...(['groq', 'ollama'].includes(m.analysisProvider) ? { analysisProvider: m.analysisProvider } : {}),
     ...(['complete', 'partial', 'failed'].includes(m.analysisState) ? { analysisState: m.analysisState } : {}),
     ...(Array.isArray(m.analysisWarnings) ? { analysisWarnings: m.analysisWarnings.filter(v => typeof v === 'string').slice(0, 100).map(v => v.slice(0, 1000)) } : {}),
     ...(Array.isArray(m.analysisSuggestions) ? { analysisSuggestions: m.analysisSuggestions.filter(v => v && ['decision', 'question'].includes(v.kind) && text(v.text)).slice(0, 200).map(v => ({

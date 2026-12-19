@@ -53,3 +53,20 @@ Verification passed with 185 Node tests, eight browser tests, five live-model ev
 ## Compatibility follow-up
 
 Older open tabs can save an explicitly unanalysed transcript when Ollama is unavailable or returns unreadable output. Current clients retain the retryable draft workflow. Needs verification is a separate task filter, with correct empty-state text and wrapping controls. Lint, build, 186 Node tests and eight browser tests passed after these changes.
+
+## Hosted Free-plan analysis
+
+Groq Free analysis uses the fixed openai/gpt-oss-120b model through a server-only credential. The hosted production build defaults to this method and disables the local Ollama choice. The Node backend serves the built client and hosted API together. Visitors do not supply keys or install an LLM. No AWS call, GitHub push, merge or deployment was performed for this extension.
+
+Explicit permission is required before sending normalized meeting details and transcript segments. Raw audio remains in the browser. Hosted retries request permission again and reuse the retained transcript. Quota failures preserve the draft. The backend stops at shared limits without a paid provider or automatic quota retry. Its Free-plan flag is an owner attestation, not programmatic billing verification. See [hosted configuration and limits](hosted-analysis.md).
+
+Verified locally on the final implementation.
+
+- Lint, ordinary and hosted production builds, and the configured-key browser-artifact scan passed.
+- 197 Node tests and ten Playwright browser tests passed. These use fictional provider responses or synthetic transcription and do not consume hosted allowance.
+- Five live hosted fictional extraction evaluations passed with GPT-OSS 120B, covering embedded assignments, separate dates, unknown speakers, product durations, missing deadlines and open questions.
+- Five optional live Ollama evaluations also passed after the shared prompt changes.
+- A disposable Chrome profile processed a synthetic English audio file using real Whisper and real Groq Free analysis. It verified the named owner, resolved deadline, saved history, reload, reopening and archived PDF download.
+- The running server reported the final model and configured Free-plan flag. Requests for .env.server.local and server source returned 404.
+
+These checks do not guarantee extraction accuracy for arbitrary meetings. Natural microphone input, Hindi or mixed-language recordings, long meetings, multiple remote users and a public deployment remain unverified. Short recordings must fit the documented prototype input budget. Shared Free allowances can make analysis temporarily unavailable. Keep the Groq organization on Free and review every generated item before saving.

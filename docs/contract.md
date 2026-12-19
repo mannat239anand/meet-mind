@@ -47,7 +47,7 @@ For microphone input, keep the controls returned by `await app.startRecording()`
 
 - `saveMeeting(meeting)`, `listMeetings()` and `deleteMeeting(id)` are asynchronous. Store tasks inside each meeting. Saving an existing ID updates that meeting.
 - `exportMeeting(meeting)` downloads minutes for the current meeting without saving it to history.
-- Keep raw audio in memory only. Closing a meeting releases audio. Saved text and timestamps should remain usable without playback. Do not send meeting data to cloud services.
+- Keep raw audio in memory only. Closing a meeting releases audio. Saved text and timestamps should remain usable without playback. Local rules and Ollama do not send meeting data to cloud services. The optional hosted mode sends normalized transcript details only after explicit permission, as documented below.
 
 ## Additional app controls
 
@@ -73,7 +73,7 @@ Member 2 should return final segments with stable numeric IDs. A speaker label c
 
 Member 3 should return the complete analysis for each new recording. The controller sends only normalized meeting fields to analysis and strips extra audio fields. The controller supplies only non-rejected tasks to that function. Use one unambiguous source segment per linked decision.
 
-Member 4 owns the production service worker. The build script writes dist/sw.js from the static asset list. It ignores arbitrary runtime requests, private audio and archived PDFs. No API keys are required.
+Member 4 owns the production service worker. The build script writes dist/sw.js from the static asset list. It ignores arbitrary runtime requests, private audio and archived PDFs. Visitors never supply API keys. Optional hosted analysis requires a server credential supplied by the app owner, never exposed to the frontend.
 
 The integrated App supplies Member 2's prepareModel and getModelStatus to the controller. Model preparation is separate from meeting processing and does not require a recording. Preserve transformers-cache during shell updates.
 
@@ -90,3 +90,11 @@ Meeting records include analysisMode, analysisModel and optional evidenceQuote f
 Analysis can include analysisState (complete, partial or failed), analysisWarnings and analysisSuggestions. The latter holds unverified decision and question candidates separately from the main arrays. Each task can include evidenceStatus and sourceNote. Unverified task candidates require explicit review confirmed before contributing to scores, reminders, dashboard totals or PDF action items. Human confirmation preserves the original evidence status. Older records without these fields retain their existing behaviour.
 
 The controller retains a transcribed draft in memory when model analysis fails. app.analysisDraft exposes its normalized meeting fields and error, never a raw audio field. app.retryAnalysis retries only analysis. app.openTranscriptDraft opens it as explicitly unanalysed so text can be saved. app.discardAnalysisDraft discards it. The internal Blob remains in memory only. A failed replacement or reanalysis preserves existing results and edits. Opening or closing an unrelated saved meeting does not silently erase the retained draft.
+
+## Optional hosted LLM analysis
+
+analysisMode may also be hosted. app.process(blob, { ...details, analysisMode: 'hosted', cloudConsent: true }) requires explicit permission before transcription or a provider call. App routes it through src/intelligence/hosted-client.js to POST /api/hosted-analysis. The endpoint uses the owner's server credential and a fixed Groq model. GET /api/hosted/status exposes configuration and shared allowance status without secrets. No audio or arbitrary recorder fields are forwarded. Segment speaker labels are preserved.
+
+app.reanalyze('hosted', { cloudConsent: true }) requires a fresh UI confirmation. app.analysisDraft includes mode so hosted retries can request fresh permission. app.retryAnalysis({ cloudConsent: true }) reuses a hosted draft without transcribing again. Provider/quota failure retains the draft; failed reanalysis preserves the current meeting. Meeting records retain analysisMode hosted, analysisModel and analysisProvider groq. Switching methods clears previous provider provenance.
+
+The production Node entry point server/index.mjs serves the built frontend and hosted API together. A static-only deployment is insufficient. The server refuses calls without both a configured key and the owner's Free-plan confirmation. That flag is an attestation rather than an API billing check. Request limits, privacy and production testing are documented in hosted-analysis.md. No AWS deployment is included.

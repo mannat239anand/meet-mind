@@ -472,3 +472,48 @@ test('retrying a retained draft cannot overwrite edits in another open meeting',
   assert.equal(controller.getSnapshot().meeting.tasks[0].owner, 'Ada')
   assert.ok(controller.getSnapshot().analysisDraft)
 })
+
+test('hosted processing and retries require consent and retain hosted provenance', async () => {
+  let transcriptions = 0
+  let fail = true
+  const optionsSeen = []
+  const controller = createWorkspace({
+    ...dependencies,
+    transcribeAudio: async () => { transcriptions++; return transcript },
+    analyzeMeeting: (_meeting, options) => {
+      optionsSeen.push(options)
+      if (fail) throw new Error('Free quota exhausted')
+      return { ...report, analysisMode: 'hosted', analysisModel: 'test-hosted-model', analysisProvider: 'groq' }
+    },
+  })
+  await controller.initialize()
+  await assert.rejects(controller.getSnapshot().process(new Blob(['fictional']), { ...details, analysisMode: 'hosted' }), /permission/)
+  assert.equal(transcriptions, 0)
+  await assert.rejects(controller.getSnapshot().process(new Blob(['fictional']), { ...details, analysisMode: 'hosted', cloudConsent: true }), /quota/)
+  await assert.rejects(controller.getSnapshot().retryAnalysis(), /permission/)
+  fail = false
+  await controller.getSnapshot().retryAnalysis({ cloudConsent: true })
+  assert.equal(transcriptions, 1)
+  assert.ok(optionsSeen.every(o => o.mode === 'hosted' && o.cloudConsent === true))
+  assert.equal(controller.getSnapshot().meeting.analysisMode, 'hosted')
+  assert.equal(controller.getSnapshot().meeting.analysisProvider, 'groq')
+  await controller.getSnapshot().save()
+  const [saved] = await listMeetings()
+  assert.equal(saved.analysisModel, 'test-hosted-model')
+  assert.equal(saved.analysisProvider, 'groq')
+  await assert.rejects(controller.getSnapshot().reanalyze('hosted'), /permission/)
+})
+
+test('switching away from hosted analysis removes the previous provider provenance', async () => {
+  const controller = createWorkspace({
+    transcribeAudio: async () => ({ transcript: 'Asha will draft notes.', segments: [{ id: 1, start: 0, text: 'Asha will draft notes.' }] }),
+    analyzeMeeting: async (_meeting, options) => options.mode === 'hosted'
+      ? { summary: 'Asha will draft notes.', tasks: [], decisions: [], questions: [], analysisMode: 'hosted', analysisModel: 'hosted-model', analysisProvider: 'groq' }
+      : { summary: 'Draft notes.', tasks: [], decisions: [], questions: [], analysisMode: 'ollama', analysisModel: 'local-model' },
+  })
+  await controller.getSnapshot().process(new Blob(['fictional']), { title: 'Provider change', date: '2026-12-19', participants: ['Asha'], analysisMode: 'hosted', cloudConsent: true })
+  await controller.getSnapshot().reanalyze('ollama')
+  assert.equal(controller.getSnapshot().meeting.analysisMode, 'ollama')
+  assert.equal(controller.getSnapshot().meeting.analysisModel, 'local-model')
+  assert.equal(controller.getSnapshot().meeting.analysisProvider, undefined)
+})

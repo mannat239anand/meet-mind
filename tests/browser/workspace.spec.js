@@ -225,3 +225,69 @@ test('unverified task suggestions require confirmation before dashboard inclusio
   await page.locator('nav').getByRole('button', { name: 'Dashboard' }).click()
   await expect(page.getByText('Draft the notes', { exact: true })).toBeVisible()
 })
+
+function hostedResult() {
+  return { analysis: {
+    summary: 'Zoya will draft the notes.', tasks: [{ id: 'hosted-task', description: 'Draft the notes', owner: 'Zoya', deadline: null, status: 'pending', segmentId: 1, timestamp: 0, evidenceQuote: 'Zoya will draft the notes.' }],
+    decisions: [], questions: [], analysisState: 'complete', analysisMode: 'hosted', analysisProvider: 'groq', analysisModel: 'openai/gpt-oss-120b',
+  } }
+}
+test('hosted analysis requires consent and preserves provider results without visitor credentials', async ({ page }) => {
+  let calls = 0
+  await page.route('**/api/hosted/status', route => route.fulfill({ json: { ready: true } }))
+  await page.route('**/api/hosted-analysis', async route => {
+    const body = route.request().postDataJSON()
+    expect(Object.keys(body).sort()).toEqual(['cloudConsent', 'date', 'participants', 'reviewProtocol', 'segments', 'title'])
+    expect(body.cloudConsent).toBe(true)
+    expect(body.segments[0].text).toBe('Zoya will draft the notes.')
+    expect(JSON.stringify(body)).not.toMatch(/api.key|audio\/wav/i)
+    calls++
+    await route.fulfill({ json: hostedResult() })
+  })
+  await prepareFailureCase(page, 'Hosted workflow')
+  await page.getByLabel('Analysis method').selectOption('hosted')
+  await expect(page.getByRole('button', { name: 'Process meeting', exact: true })).toBeDisabled()
+  expect(calls).toBe(0)
+  await page.getByRole('button', { name: 'Check hosted analysis', exact: true }).click()
+  await expect(page.getByText('Hosted analysis is configured. Shared free limits apply.', { exact: true })).toBeVisible()
+  await page.getByRole('checkbox', { name: /I agree to send meeting details/ }).check()
+  await page.getByRole('button', { name: 'Process meeting', exact: true }).click()
+  await expect(page.locator('#mm-results-heading')).toHaveText('Hosted workflow')
+  await expect(page.getByText('Analysis method — Hosted Groq · openai/gpt-oss-120b')).toBeVisible()
+  await expect(page.getByPlaceholder('Unassigned')).toHaveValue('Zoya')
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.getByRole('button', { name: 'Reanalyse with hosted LLM', exact: true }).click()
+  expect(calls).toBe(1)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Reanalyse with hosted LLM', exact: true }).click()
+  await expect.poll(() => calls).toBe(2)
+  expect(await page.evaluate(() => window.__testTranscriptions)).toBe(1)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Meeting saved', { exact: true }).first().waitFor()
+  await page.reload()
+  await page.locator('nav').getByRole('button', { name: 'History' }).click()
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.getByText('Analysis method — Hosted Groq · openai/gpt-oss-120b')).toBeVisible()
+  await expect(page.getByPlaceholder('Unassigned')).toHaveValue('Zoya')
+})
+test('hosted quota failures retain text and retry requires fresh consent', async ({ page }) => {
+  let calls = 0
+  await page.route('**/api/hosted-analysis', route => {
+    calls++
+    return route.fulfill(calls === 1 ? { status: 429, json: { error: 'The shared Free quota has been reached.' } } : { json: hostedResult() })
+  })
+  await prepareFailureCase(page, 'Hosted quota recovery')
+  await page.getByLabel('Analysis method').selectOption('hosted')
+  await page.getByRole('checkbox', { name: /I agree to send meeting details/ }).check()
+  await page.getByRole('button', { name: 'Process meeting', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Transcript retained' })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.getByRole('button', { name: 'Retry analysis', exact: true }).click()
+  expect(calls).toBe(1)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Retry analysis', exact: true }).click()
+  await expect(page.locator('#mm-results-heading')).toHaveText('Hosted quota recovery')
+  expect(calls).toBe(2)
+  expect(await page.evaluate(() => window.__testTranscriptions)).toBe(1)
+})

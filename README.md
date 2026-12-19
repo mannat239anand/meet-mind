@@ -1,6 +1,6 @@
 # MeetMind
 
-MeetMind is a browser-based meeting assistant. The integration prototype records or uploads audio, transcribes it locally with Whisper, uses a local Ollama LLM to extract meeting summaries, tasks, decisions and open questions, and saves reviewed minutes and PDFs in this browser. It contains no AWS resources.
+MeetMind is a browser-based meeting assistant. The integration prototype records or uploads audio, transcribes it locally with Whisper, uses hosted Groq or local Ollama analysis to extract meeting summaries, tasks, decisions and open questions, and saves reviewed minutes and PDFs in this browser. It contains no AWS resources.
 
 ## Run locally
 
@@ -12,6 +12,12 @@ npm run dev
 ```
 
 Start Ollama and download its model using [the Ollama setup guide](docs/ollama.md), then open the Local URL printed by Vite. Create a meeting, enter its details, upload audio or record with participant consent, stop recording, then select Process meeting. Review and edit the results before saving. Live captions are deferred. The model defaults to Whisper Base with automatic language selection. Speaker identification is unavailable, so first-person tasks may need manual ownership.
+
+## Hosted LLM without visitor API keys
+
+The owner can configure Groq Free on the backend, then run `npm run build:hosted`, `npm run check:client-secrets` and `npm start`. Open http://127.0.0.1:4173, check hosted analysis and give permission to send meeting text before processing. Visitors do not need Ollama or their own key. This localhost server is not publicly deployed.
+
+Follow [hosted setup, free limits, data handling and verification](docs/hosted-analysis.md). Keep the owner's organization on Free. The flag confirms that choice but cannot verify billing. There is no paid fallback. Audio transcription stays local; hosted analysis needs internet and sends transcript text to Groq only after permission.
 
 ## Verify a change
 
@@ -61,4 +67,4 @@ Keep private recordings, transcripts, exports and credentials out of Git, tests 
 
 The local integration branch is `integration/prototype`. See [integration sources and verification](docs/integration.md) for the exact PR revisions and remaining demo checks.
 
-For local LLM setup, reanalysis of saved transcripts and live accuracy evaluations, read [Local LLM testing with Ollama](docs/ollama.md). AWS hosted analysis remains deferred.
+For local LLM setup, reanalysis of saved transcripts and live accuracy evaluations, read [Local LLM testing with Ollama](docs/ollama.md). AWS hosted analysis remains deferred. The optional Groq Free integration is documented [here](docs/hosted-analysis.md).
