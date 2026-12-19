@@ -993,6 +993,7 @@ export default function Workspace({ app }) {
   const visibleTasks = useMemo(() => {
     if (taskReviewFilter === 'rejected') return tasks.filter((t) => t.review === 'rejected')
     if (taskReviewFilter === 'active') return tasks.filter(isIncludedTask)
+    if (taskReviewFilter === 'verification') return tasks.filter(t => t.evidenceStatus === 'unverified' && t.review !== 'confirmed' && t.review !== 'rejected')
     return tasks
   }, [tasks, taskReviewFilter])
 
@@ -2160,6 +2161,11 @@ export default function Workspace({ app }) {
                     >
                       Rejected ({rejectedTaskCount})
                     </button>
+                    <button type="button"
+                      aria-pressed={taskReviewFilter === 'verification'}
+                      onClick={() => setTaskReviewFilter('verification')}>
+                      Needs verification ({tasks.filter(t => t.evidenceStatus === 'unverified' && t.review !== 'confirmed' && t.review !== 'rejected').length})
+                    </button>
                   </div>
                 )}
               </div>
@@ -2170,7 +2176,9 @@ export default function Workspace({ app }) {
                 <p className="mm-muted-note">
                   {taskReviewFilter === 'rejected'
                     ? 'No rejected tasks in this meeting.'
-                    : 'All tasks in this meeting are currently rejected.'}
+                    : taskReviewFilter === 'verification'
+                      ? 'No tasks need source verification.'
+                      : 'No active tasks. Check the Needs verification or Rejected filters.'}
                 </p>
               ) : (
                 <div className="mm-task-list">

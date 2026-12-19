@@ -135,6 +135,17 @@ export function ollamaPlugin(options = {}) {
         // Keep their results safe until the user can save and refresh.
         if (input.reviewProtocol !== 1) analysis.tasks = analysis.tasks.filter(t => t.evidenceStatus !== 'unverified')
         send(200, { analysis })
+      } catch (error) {
+        if (input?.reviewProtocol !== 1 && [502, 503].includes(error.status)) {
+          // Old app code cannot retain a failed-analysis draft. Return an explicitly
+          // unanalysed result so it can save its existing transcript before refresh.
+          send(200, { analysis: {
+            summary: 'Ollama could not complete the analysis. This meeting contains the transcript only. Save it before refreshing the app, then reopen it and retry analysis.',
+            tasks: [], decisions: [], questions: [], accountabilityScore: null,
+            analysisMode: 'ollama', analysisModel: options.model || 'qwen3:4b',
+            analysisState: 'failed', analysisWarnings: [error.message], analysisSuggestions: [],
+          } })
+        } else throw error
       } finally { active = false }
     } catch (e) { send(e.status ?? 500, { error: e.status ? e.message : 'Local analysis failed. Please retry.' }) }
   }

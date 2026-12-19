@@ -87,3 +87,11 @@ The current browser request sends reviewProtocol 1. Older open tabs cannot prese
 Verification includes malformed fields, placeholder strings, bad quotes, duplicated or incorrect source IDs, ambiguous repeated quotes, invalid JSON, truncated responses, missing models, draft recovery, retry without retranscription, preservation of previous edits, candidate confirmation, storage and PDF exclusions.
 
 After response recovery, lint and the production build passed with 185 Node tests and eight browser tests. All five real-model fictional evaluations still passed. A separate production-browser run with real Whisper and Ollama also passed transcription, extraction, saving, reload, reopening and PDF export. This covers the tested recovery paths and does not guarantee every possible model output or interpretation.
+
+## Older tabs and review filters
+
+Older open tabs that cannot retain a failed-analysis draft receive an explicitly labelled transcript-only result when model output is unreadable or the model is unavailable. This lets the user save the transcript before refreshing. Input errors remain errors. Current clients keep the normal error and retained-draft workflow.
+
+The task filters distinguish Active, Needs verification and Rejected. Unverified candidates are visible under Needs verification and leave that filter after confirmation. An empty Active filter no longer incorrectly reports that all tasks were rejected. Filter buttons wrap within their container.
+
+After these compatibility and filter fixes, lint, build, 186 Node tests and eight browser tests passed. The extraction prompt and model configuration were unchanged from the successful live-model evaluations.

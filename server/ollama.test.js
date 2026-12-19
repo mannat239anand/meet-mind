@@ -276,3 +276,26 @@ test('HTTP recovery preserves valid items and protects older clients from unveri
     assert.equal(calls, 2)
   } finally { await new Promise(resolve => server.close(resolve)) }
 })
+
+test('older open tabs can save transcript-only results when the model is unavailable', async () => {
+  let middleware
+  const plugin = ollamaPlugin({ fetcher: async () => new Response('', { status: 404 }) })
+  plugin.configureServer({ middlewares: { use: fn => { middleware = fn } } })
+  const server = createServer((req, res) => middleware(req, res, () => { res.writeHead(404); res.end() }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const url = 'http://127.0.0.1:' + server.address().port + '/api/analysis'
+  try {
+    const modern = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...meeting, reviewProtocol: 1 }) })
+    assert.equal(modern.status, 503)
+    const legacy = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meeting) })
+    assert.equal(legacy.status, 200)
+    const row = (await legacy.json()).analysis
+    assert.equal(row.analysisState, 'failed')
+    assert.match(row.summary, /transcript only/)
+    assert.match(row.summary, /Save it before refreshing/)
+    assert.deepEqual(row.tasks, [])
+    assert.deepEqual(row.decisions, [])
+    assert.deepEqual(row.questions, [])
+    assert.equal(row.accountabilityScore, null)
+  } finally { await new Promise(resolve => server.close(resolve)) }
+})

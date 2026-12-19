@@ -49,3 +49,7 @@ The integration now treats individual model-output faults as review issues. Vali
 Malformed or truncated model responses get one bounded retry. Total analysis failure retains a transcribed draft in browser memory for retry without retranscription or saving as an explicitly unanalysed meeting. Failed replacement and reanalysis preserve existing results. Retained drafts survive closing an unrelated meeting and can be explicitly discarded. Browser refresh or closure can still lose unsaved drafts.
 
 Verification passed with 185 Node tests, eight browser tests, five live-model evaluations and the real Whisper/Ollama browser workflow through save, reload and PDF download. No merge or deployment was performed.
+
+## Compatibility follow-up
+
+Older open tabs can save an explicitly unanalysed transcript when Ollama is unavailable or returns unreadable output. Current clients retain the retryable draft workflow. Needs verification is a separate task filter, with correct empty-state text and wrapping controls. Lint, build, 186 Node tests and eight browser tests passed after these changes.

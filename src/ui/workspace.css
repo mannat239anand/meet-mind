@@ -1427,6 +1427,8 @@
 
 .mm-segmented-toggle {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 0.2rem;
   border-radius: var(--mm-radius-pill);
   background: var(--mm-subtle);
