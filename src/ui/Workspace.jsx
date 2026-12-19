@@ -470,6 +470,7 @@ export default function Workspace({ app }) {
   const [historyFrom, setHistoryFrom] = useState('')
   const [historyTo, setHistoryTo] = useState('')
   const [includeTranscript, setIncludeTranscript] = useState(false)
+  const [pendingNavigation, setPendingNavigation] = useState(null)
 
   // Results & source verification state
   const [activeSegmentId, setActiveSegmentId] = useState(null)
@@ -580,9 +581,19 @@ export default function Workspace({ app }) {
   }, [])
 
   const navigate = useCallback((nextView) => {
+    if (safeApp.dirty && meeting && nextView !== view) {
+      setPendingNavigation({ type: 'navigate', view: nextView })
+      return
+    }
+    if (nextView === 'new' && view !== 'new') {
+      setTitle(''); setDate(getLocalDateString()); setParticipantsText('')
+      setSelectedFile(null); setRecordedBlob(null); setRecordedDuration(0)
+      setConsentChecked(false); setRecSeconds(0); setRecError(''); setAudioSourceMode('file')
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
     setView(nextView)
     mainRef.current?.focus({ preventScroll: true })
-  }, [])
+  }, [safeApp.dirty, meeting, view])
 
   // Run an app action safely so unavailable placeholders or rejections are always visible
   const runAction = useCallback(
@@ -805,9 +816,40 @@ export default function Workspace({ app }) {
     })
   }
 
+  const requestCloseMeeting = () => {
+    if (safeApp.dirty && meeting) setPendingNavigation({ type: 'close' })
+    else handleCloseMeeting()
+  }
+
   const handleOpenMeeting = (id) => {
+    if (meeting && hasValidId(meeting.id) && String(meeting.id) === String(id)) {
+      setView('results')
+      return
+    }
+    if (safeApp.dirty && meeting) {
+      setPendingNavigation({ type: 'open', id })
+      return
+    }
     runAction('Could not open meeting', () => safeApp.open(id), {
       openResultsOnResolve: true,
+    })
+  }
+
+  const finishPendingNavigation = async (saveChanges) => {
+    const pending = pendingNavigation
+    if (!pending) return
+    runAction(saveChanges ? 'Could not save changes' : 'Could not discard changes', async () => {
+      if (saveChanges) await safeApp.save()
+      await safeApp.clear()
+      if (pending.type === 'open') await safeApp.open(pending.id)
+    }, {
+      openResultsOnResolve: pending.type === 'open',
+      onSuccess: () => {
+        setPendingNavigation(null)
+        if (pending.type === 'navigate') navigate(pending.view)
+        else if (pending.type === 'close') navigate('home')
+        else setView('results')
+      },
     })
   }
 
@@ -2023,7 +2065,7 @@ export default function Workspace({ app }) {
                 type="button"
                 className="mm-btn mm-btn-ghost mm-btn-sm"
                 disabled={formDisabled}
-                onClick={handleCloseMeeting}
+                onClick={requestCloseMeeting}
               >
                 Close
               </button>
@@ -2600,6 +2642,20 @@ export default function Workspace({ app }) {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {pendingNavigation && (
+        <div className="mm-modal-backdrop">
+          <section className="mm-modal" role="dialog" aria-modal="true" aria-labelledby="mm-unsaved-title">
+            <h2 id="mm-unsaved-title">Unsaved meeting changes</h2>
+            <p>Save your changes before leaving this meeting?</p>
+            <div className="mm-modal-actions">
+              <button type="button" className="mm-btn mm-btn-primary" disabled={formDisabled} onClick={() => finishPendingNavigation(true)}>Save</button>
+              <button type="button" className="mm-btn mm-btn-danger-outline" disabled={formDisabled} onClick={() => finishPendingNavigation(false)}>Discard</button>
+              <button type="button" className="mm-btn mm-btn-secondary" disabled={formDisabled} onClick={() => setPendingNavigation(null)}>Cancel</button>
+            </div>
+          </section>
         </div>
       )}
     </div>
