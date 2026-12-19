@@ -41,7 +41,7 @@ export function isConditional(text) {
 // Clauses are split at ; but however although though whereas, at ", and",
 // and at ", not", so negation or doubt in one clause cannot reject another.
 const CLAUSE_BREAK =
-  /\s*;\s*|\s*,?\s+(?:but|however|although|though|whereas)\s+|\s*,\s+(?=not\b)|\s*,\s+and\s+/i
+  /\s*;\s*|\s*,?\s+(?:but|however|although|though|whereas)\s+|\s*,\s+(?=not\b)|\s*,\s+and\s+|\s+and\s+(?=(?:[\p{L}]+(?:\s+[\p{L}]+)?\s+(?:will|must|needs? to|has to|is going to)\b|(?:i|we|he|she|they)'ll\b|please\b))/iu
 
 // Splits the ORIGINAL text, so every clause is exact transcript wording.
 export function splitClauses(text) {
@@ -175,7 +175,15 @@ function participantForSpeaker(speaker, participants) {
 // Everything else uses the participant named in the clause. Never guess.
 export function resolveOwner(clause, participants, speaker) {
   if (isFirstPerson(clause)) return participantForSpeaker(speaker, participants)
-  return findOwner(clause, participants)
+  // Only a grammatical subject can own the action. Names after the
+  // action ("send it to Priya") are recipients.
+  const c = normalize(clause).trim().replace(FILLER, '')
+  const subject = /^(.*?)(?=\s+(?:will|must|has to|have to|needs? to|is going to|is responsible for|should)\b|'ll\b)/i.exec(c)
+  if (!subject) return null
+  const names = (Array.isArray(participants) ? participants : [])
+    .map((n) => normalize(n).trim()).filter(Boolean).sort((a, b) => b.length - a.length)
+  const prefix = subject[1].replace(/^(?:the\s+)?(?:new hire\s+)?/i, '').trim()
+  return names.find((name) => name.toLowerCase() === prefix.toLowerCase()) ?? null
 }
 const REQUEST =
   /^(?:(?:can|could|will|would)\s+you(?:\s+please)?|please|you\s+(?:need\s+to|have\s+to|must|should))\s+(\S.*)$/i

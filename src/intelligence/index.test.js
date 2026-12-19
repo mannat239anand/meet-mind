@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { analyzeMeeting } from './index.js'
+import { analyzeMeeting, calculateScore } from './index.js'
 
 const meeting = {
   date: '2026-12-19', // a Saturday
@@ -366,4 +366,103 @@ test('an unrelated sentence naming a participant does not answer a who question'
   })
   assert.equal(r.questions.length, 1)
   assert.equal(r.questions[0].segmentId, 1)
+})
+const practice = {
+  date: '2026-12-19', // a Saturday
+  participants: ['Riya', 'Ravi', 'Meera'],
+  segments: [
+    { id: 1, start: 0, end: 3, text: "Okay, let's start with the launch plan." },
+    { id: 2, start: 3, end: 6, text: 'We decided to launch on Monday.' },
+    { id: 3, start: 6, end: 10, text: 'Riya, can you send the invite by Friday?' },
+    { id: 4, start: 10, end: 12, text: "I'll book the venue." },
+    { id: 5, start: 12, end: 16, text: 'Ravi will update the slides tomorrow.' },
+    { id: 6, start: 16, end: 19, text: "We won't hire another designer." },
+    { id: 7, start: 19, end: 23, text: 'Meera will send the report maybe by Friday.' },
+    { id: 8, start: 23, end: 26, text: 'Who is handling the budget?' },
+    { id: 9, start: 27, end: 31, text: 'Someone needs to update the website.' },
+    { id: 10, start: 31, end: 34, text: 'Maybe we should switch vendors.' },
+  ],
+}
+
+test('practice meeting matches the results written down in advance', () => {
+  const r = analyzeMeeting(practice)
+  assert.deepEqual(r.decisions, [
+    { text: 'We decided to launch on Monday.', segmentId: 2, timestamp: 3 },
+  ])
+  assert.deepEqual(r.tasks.map((t) => t.segmentId), [3, 4, 5, 7, 9])
+  assert.deepEqual(r.tasks.map((t) => t.owner), ['Riya', null, 'Ravi', 'Meera', null])
+  assert.deepEqual(r.tasks.map((t) => t.deadline), ['2026-12-25', null, '2026-12-20', null, null])
+  assert.deepEqual(r.questions, [
+    { text: 'Who is handling the budget?', segmentId: 8, timestamp: 23 },
+  ])
+  assert.equal(r.accountabilityScore, 50)
+  assert.equal(
+    r.summary,
+    "We decided to launch on Monday. Riya, can you send the invite by Friday? I'll book the venue."
+  )
+})
+
+test('the score follows owner edits', () => {
+  const { tasks } = analyzeMeeting(practice)
+  const filled = tasks.map((t, i) => (i === 4 ? { ...t, owner: 'Asha' } : t))
+  assert.equal(calculateScore(filled), 60)
+  const cleared = tasks.map((t, i) => (i === 0 ? { ...t, owner: null } : t))
+  assert.equal(calculateScore(cleared), 40)
+})
+function analyzeLines(lines) {
+  return analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi', 'Priya'],
+    segments: lines.map((line, i) => ({
+      id: i + 1, start: i * 4, end: i * 4 + 3,
+      ...(typeof line === 'string' ? { text: line } : line),
+    })),
+  })
+}
+
+test('a decision and a commitment can share a sentence', () => {
+  const r = analyzeLines(['We decided to launch and Ravi will send the invite by Friday.'])
+  assert.equal(r.decisions.length, 1)
+  assert.equal(r.tasks.length, 1)
+  assert.equal(r.tasks[0].owner, 'Ravi')
+  assert.equal(r.tasks[0].deadline, '2026-12-25')
+})
+
+test('independent commitments need no comma', () => {
+  const r = analyzeLines(['Ravi will send the notes by Friday and Priya will book the venue tomorrow.'])
+  assert.deepEqual(r.tasks.map(t => t.owner), ['Ravi', 'Priya'])
+  assert.deepEqual(r.tasks.map(t => t.deadline), ['2026-12-25', '2026-12-20'])
+  assert.ok(r.tasks.every(t => t.segmentId === 1 && t.timestamp === 0))
+})
+
+test('explicit due dates take priority over contextual dates', () => {
+  const r = analyzeLines(['Ravi will review Monday notes and send the report by Friday.'])
+  assert.equal(r.tasks[0].deadline, '2026-12-25')
+})
+
+test('first person promises from different speakers remain separate', () => {
+  const r = analyzeLines([
+    { text: "I'll send the notes.", speaker: 'Ravi' },
+    { text: "I'll send the notes.", speaker: 'Priya' },
+    { text: "I'll send the notes.", speaker: 'Ravi' },
+  ])
+  assert.deepEqual(r.tasks.map(t => t.owner), ['Ravi', 'Priya'])
+})
+
+test('a recipient does not become the task owner', () => {
+  const r = analyzeLines(['Ravi will send the report to Priya.', 'Someone will send the notes to Priya.'])
+  assert.deepEqual(r.tasks.map(t => t.owner), ['Ravi', null])
+})
+
+test('a recipient or uncertain response does not resolve a who question', () => {
+  const r = analyzeLines(['Who will send the report?', 'Someone will send the report to Priya.'])
+  assert.equal(r.questions.length, 1)
+  assert.equal(analyzeLines(['Who will send the report?', 'Maybe Priya will send the report.']).questions.length, 1)
+  assert.equal(analyzeLines(['Who will send the report?', 'Priya will send the report.']).questions.length, 0)
+})
+
+test('discussion only meetings have a traceable fallback summary', () => {
+  const r = analyzeLines(['The launch plan covers three regions.', 'The budget is tight.', 'The venue is small.'])
+  assert.equal(r.summary, 'The launch plan covers three regions. The budget is tight. The venue is small.')
+  assert.equal(r.tasks.length, 0)
 })

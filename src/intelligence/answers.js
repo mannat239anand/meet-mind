@@ -4,6 +4,7 @@ import {
   isNegated,
   isUncertain,
   isFirstPerson,
+  resolveOwner,
   findOwner,
   commitmentClauses,
   addressedRequestOwner,
@@ -54,7 +55,7 @@ function withinTime(from, to) {
   return true
 }
 
-function answers(question, candidate, participants, date) {
+function answers(question, candidate, participants, date, speaker) {
   const q = normalize(question).trim()
   const c = normalize(candidate).trim()
   if (!c || isQuestion(c)) return false
@@ -66,11 +67,21 @@ function answers(question, candidate, participants, date) {
   if (wordCount(c) > SHORT_ANSWER_WORDS && !sharesTopic(q, c)) return false
 
   if (WHO.test(q)) {
-    const named = findOwner(c, participants) !== null && !isNegated(c) && !isUncertain(c)
-    const promised = isFirstPerson(c) && commitmentClauses(c, participants).length > 0
+    const owner = findOwner(c, participants)
+    const named = owner !== null && (c.toLowerCase() === owner.toLowerCase() ||
+      c.toLowerCase().startsWith(owner.toLowerCase() + ' ') ||
+      c.toLowerCase().startsWith(owner.toLowerCase() + '.')) &&
+      !isNegated(c) && !isUncertain(c)
+    const promised = isFirstPerson(c) && resolveOwner(c, participants, speaker) !== null &&
+      commitmentClauses(c, participants).length > 0
     return named || promised || addressedRequestOwner(c, participants) !== null
   }
   if (WHEN.test(q)) return findDeadline(c, date) !== null
+  // Require a shared topic for explanatory answers. A short location or
+  // reason can also answer a question without repeating its words.
+  if (/^where\b/i.test(q)) return /^(?:at|in|on)\s+\S+/i.test(c) || sharesTopic(q, c)
+  if (/^why\b/i.test(q)) return /^because\b\s+\S+/i.test(c) || sharesTopic(q, c)
+  if (/^(?:what|which|how)\b/i.test(q)) return wordCount(c) >= 3 && sharesTopic(q, c)
   return false
 }
 
@@ -81,7 +92,7 @@ export function isAnswered(order, sentences, participants, date) {
   const last = Math.min(sentences.length - 1, order + LOOKAHEAD_SENTENCES)
   for (let i = order + 1; i <= last; i++) {
     const next = sentences[i]
-    if (withinTime(question.timestamp, next.timestamp) && answers(question.text, next.text, participants, date)) {
+    if (withinTime(question.timestamp, next.timestamp) && answers(question.text, next.text, participants, date, next.speaker)) {
       return true
     }
   }

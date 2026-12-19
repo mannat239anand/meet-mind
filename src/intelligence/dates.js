@@ -22,7 +22,14 @@ export function findDeadline(text, meetingDate) {
   const results = chrono.en.parse(String(text ?? ''), reference, { forwardDate: true })
   if (results.length === 0) return null
 
-  const start = results[0].start
+  // Prefer a date attached to a deadline marker over a contextual date
+  // ("After Monday's review, send the notes by Friday").
+  const source = String(text ?? '')
+  const explicit = results.find((result) =>
+    /\b(?:by|before|until|due(?:\s+(?:on|by|for))?|deadline(?:\s+(?:is|on|by))?)\s*$/i
+      .test(source.slice(0, result.index))
+  )
+  const start = (explicit ?? results[0]).start
   // A time on its own ("at 3pm") is not a deadline day.
   const hasDay = start.isCertain('day') || start.isCertain('weekday') || start.isCertain('month')
   if (!hasDay) return null
