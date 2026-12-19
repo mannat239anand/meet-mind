@@ -1,5 +1,6 @@
 import { decodeToMono16k } from './decode.js'
 import { MODEL_REPOSITORIES, normalizeTranscriptionOptions } from './config.js'
+import { startRecording } from './recorder.js'
 import { buildSegments } from './segments.js'
 
 let worker = null
@@ -25,9 +26,7 @@ function getWorker() {
   return worker
 }
 
-export async function startRecording() {
-  throw new Error('Recording is not implemented yet.')
-}
+export { startRecording }
 
 export async function transcribeAudio(blob, onProgress = () => {}, options = {}) {
   const startedAt = now()
