@@ -26,7 +26,64 @@ function getWorker() {
   return worker
 }
 
+function requestWorker(type, payload, onProgress = () => {}) {
+  const w = getWorker()
+  const requestId = nextRequest++
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      w.removeEventListener('message', onMessage)
+      w.removeEventListener('error', onError)
+    }
+    const onMessage = ({ data }) => {
+      if (data.requestId !== requestId) return
+      if (data.type === 'progress') {
+        onProgress(data.text)
+      } else if (data.type === 'result') {
+        cleanup()
+        resolve(data.result ?? data)
+      } else if (data.type === 'error') {
+        cleanup()
+        reject(new Error(data.message))
+      }
+    }
+    const onError = () => {
+      cleanup()
+      if (worker === w) {
+        w.terminate()
+        worker = null
+      }
+      reject(new Error('The transcription worker stopped unexpectedly.'))
+    }
+    w.addEventListener('message', onMessage)
+    w.addEventListener('error', onError)
+    try {
+      w.postMessage({ type, requestId, ...payload })
+    } catch (error) {
+      cleanup()
+      reject(error)
+    }
+  })
+}
+
 export { startRecording }
+
+export function getModelStatus(model = 'base') {
+  const { model: selectedModel } = normalizeTranscriptionOptions({ model })
+  return requestWorker('cache-status', { model: selectedModel })
+}
+
+export function prepareModel(model = 'base', onProgress = () => {}) {
+  const { model: selectedModel } = normalizeTranscriptionOptions({ model })
+  if (typeof onProgress !== 'function') {
+    throw new TypeError('onProgress must be a function.')
+  }
+  return requestWorker('prepare', { model: selectedModel }, onProgress)
+}
+
+export function deleteModelCache(model = 'base') {
+  const { model: selectedModel } = normalizeTranscriptionOptions({ model })
+  return requestWorker('cache-delete', { model: selectedModel })
+}
 
 export async function transcribeAudio(blob, onProgress = () => {}, options = {}) {
   const startedAt = now()
