@@ -5,7 +5,6 @@ import {
   isUncertain,
   isFirstPerson,
   resolveOwner,
-  findOwner,
   commitmentClauses,
   addressedRequestOwner,
 } from './rules.js'
@@ -17,9 +16,9 @@ const SHORT_ANSWER_WORDS = 3
 
 const ANSWER_OPENER =
   /^(?:yes|yeah|yep|yup|no|nope|nah|sure|correct|exactly|absolutely|definitely|of course|agreed|not yet)\b/i
-const WH_WORD = /\b(?:who|whom|whose|what|when|where|why|how|which)\b/i
-const WHO = /\b(?:who|whom)\b/i
-const WHEN = /\bwhen\b|\bwhat\s+(?:day|date)\b|\bby\s+when\b/i
+const WH_WORD = /^(?:who|whom|whose|what|when|where|why|how|which|by\s+when)\b/i
+const WHO = /^(?:who|whom)\b/i
+const WHEN = /^(?:when|what\s+(?:day|date)|by\s+when)\b/i
 
 const STOP_WORDS = new Set([
   'will', 'would', 'could', 'should', 'about', 'there', 'their', 'which', 'where', 'whom',
@@ -60,23 +59,34 @@ function answers(question, candidate, participants, date, speaker) {
   const c = normalize(candidate).trim()
   if (!c || isQuestion(c)) return false
 
-  // Yes/no question: a short agreement or refusal answers it.
-  if (!WH_WORD.test(q)) return ANSWER_OPENER.test(c)
+  // A bare yes or no answers the immediately preceding question. A
+  // longer response must refer to the same topic.
+  if (!WH_WORD.test(q)) {
+    if (!ANSWER_OPENER.test(c) || isUncertain(c)) return false
+    const bare = /^(?:yes|yeah|yep|yup|no|nope|nah|sure|correct|exactly|absolutely|definitely|of course|agreed|not yet)(?:[,.! ]+(?:it|that|they|we|is|are|was|were|do|did|will|has|have|not|yet))*[,.! ]*$/i
+    return bare.test(c) || sharesTopic(q, c)
+  }
 
-  // Other questions: a real answer is short or about the same topic.
-  if (wordCount(c) > SHORT_ANSWER_WORDS && !sharesTopic(q, c)) return false
+  if (isNegated(c) || isUncertain(c) || /^(?:no|nope|nah|not)\b/i.test(c)) return false
 
   if (WHO.test(q)) {
-    const owner = findOwner(c, participants)
-    const named = owner !== null && (c.toLowerCase() === owner.toLowerCase() ||
-      c.toLowerCase().startsWith(owner.toLowerCase() + ' ') ||
-      c.toLowerCase().startsWith(owner.toLowerCase() + '.')) &&
-      !isNegated(c) && !isUncertain(c)
+    const named = (Array.isArray(participants) ? participants : []).some((value) => {
+      const name = normalize(value).trim().toLowerCase()
+      const response = c.toLowerCase()
+      if (!name) return false
+      const bare = response.replace(/[.!]+$/, '') === name
+      const subject = response.startsWith(name + ' ')
+      return bare || (subject && sharesTopic(q, c))
+    })
     const promised = isFirstPerson(c) && resolveOwner(c, participants, speaker) !== null &&
-      commitmentClauses(c, participants).length > 0
+      commitmentClauses(c, participants).length > 0 &&
+      (wordCount(c) <= SHORT_ANSWER_WORDS || sharesTopic(q, c))
     return named || promised || addressedRequestOwner(c, participants) !== null
   }
-  if (WHEN.test(q)) return findDeadline(c, date) !== null
+  if (WHEN.test(q)) {
+    const standalone = /^(?:on|by|before|after|next|this|tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d)\b/i.test(c)
+    return (standalone && wordCount(c) <= 4 || sharesTopic(q, c)) && findDeadline(c, date) !== null
+  }
   // Require a shared topic for explanatory answers. A short location or
   // reason can also answer a question without repeating its words.
   if (/^where\b/i.test(q)) return /^(?:at|in|on)\s+\S+/i.test(c) || sharesTopic(q, c)
@@ -92,6 +102,8 @@ export function isAnswered(order, sentences, participants, date) {
   const last = Math.min(sentences.length - 1, order + LOOKAHEAD_SENTENCES)
   for (let i = order + 1; i <= last; i++) {
     const next = sentences[i]
+    // An intervening question starts a new exchange.
+    if (isQuestion(next.text)) break
     if (withinTime(question.timestamp, next.timestamp) && answers(question.text, next.text, participants, date, next.speaker)) {
       return true
     }
