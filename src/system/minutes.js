@@ -38,8 +38,8 @@ function section(title) {
   }
 }
 
-function notes(rows) {
-  if (!rows.length) return { text: 'None recorded', color: muted }
+function notes(rows, emptyMessage = 'None recorded') {
+  if (!rows.length) return { text: emptyMessage, color: muted }
   return rows.map((row) => ({
     // Keep a short utterance with its timestamp. Long paragraphs must still paginate.
     unbreakable:
@@ -122,8 +122,8 @@ export async function renderMinutes(m, { includeTranscript = false } = {}) {
     notes(m.decisions),
     section('Action items'),
     taskTable(tasks),
-    section('Unresolved questions'),
-    notes(m.questions),
+    section('Open questions'),
+    notes(m.questions, 'No unanswered questions found'),
   ]
   if (includeTranscript) {
     content.push(

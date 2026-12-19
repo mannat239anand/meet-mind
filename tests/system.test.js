@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import pdfMake from 'pdfmake/build/pdfmake.js'
 import {
   archivedPDF,
   clearMeetings,
@@ -59,6 +60,27 @@ test('save, replace and delete notes and PDF together without retaining audio', 
   await deleteMeeting(sample.id)
   assert.deepEqual(await listMeetings(), [])
   await assert.rejects(archivedPDF(sample.id), /No saved PDF/)
+})
+
+test('PDF minutes show open questions or a dedicated empty message', async (t) => {
+  const createPdf = t.mock.method(pdfMake, 'createPdf')
+  function sectionBody(title) {
+    const { content } = createPdf.mock.calls.at(-1).arguments[0]
+    const heading = content.findIndex((item) => item.text === title)
+    assert.ok(heading >= 0, `Missing PDF section: ${title}`)
+    return content[heading + 1]
+  }
+
+  await saveMeeting({ ...sample, decisions: [], questions: [] })
+  assert.equal(sectionBody('Decisions').text, 'None recorded')
+  assert.equal(sectionBody('Open questions').text, 'No unanswered questions found')
+
+  const question = { ...evidence, text: 'Who will review the minutes?' }
+  await saveMeeting({ ...sample, questions: [question] })
+  const { stack } = sectionBody('Open questions')
+  assert.equal(stack.length, 1)
+  assert.equal(stack[0].columns[0].text, '00:00')
+  assert.equal(stack[0].columns[1].text[0].text, question.text)
 })
 
 test('dates, search, stable IDs and invalid updates', async () => {
