@@ -1,4 +1,8 @@
 import { normalize } from './text.js'
+import {
+  hasHindi, hindiQuestion, hindiDecision, hindiCommitment, hindiRequestOwner,
+  hindiOwner, hindiUncertain, hindiHedgedDate, splitHindiClauses, sameHindiName,
+} from './hindi.js'
 
 // Rules that classify a single sentence. Each returns true or false.
 
@@ -10,6 +14,7 @@ const PRONOUN_MODAL = /\b(i|we|you|they|he|she)(?:'ll|\s+(?:will|can|must|should
 export function isQuestion(text) {
   const t = normalize(text).trim()
   if (!t) return false
+  if (hindiQuestion(t)) return true
   // Punctuation from the transcriber is trusted when it is present.
   if (t.endsWith('?')) return true
   if (/[.!\u0964\u0965]["')\]]*$/.test(t)) return false
@@ -64,6 +69,7 @@ export function splitClauses(text) {
       clauses.push(part.slice(start))
       return clauses
     })
+    .flatMap(splitHindiClauses)
     .map((c) => c.trim())
     .filter(Boolean)
 }
@@ -120,11 +126,13 @@ const HEDGED_DATE = new RegExp(`\\b${HEDGE}\\s+(?=${TIME_START}\\b)`, 'gi')
 
 // True when the text hedges its date. Used to leave the deadline empty for review.
 export function hasHedgedDeadline(text) {
-  return new RegExp(HEDGED_DATE.source, 'i').test(normalize(text))
+  return hindiHedgedDate(text) || new RegExp(HEDGED_DATE.source, 'i').test(normalize(text))
 }
 
 function isCommitmentClause(clause, participants) {
   const c = normalize(clause).replace(HEDGED_DATE, '')
+  if (hindiUncertain(c)) return false
+  if (hindiCommitment(c)) return true
   if (isNegated(c) || isUncertain(c) || isConditional(c)) return false
   if (OBLIGATION.test(c)) return true
   return isActionableFuture(c, participants)
@@ -167,6 +175,8 @@ export function findOwner(text, participants) {
 export function isDecision(text) {
   const t = normalize(text).trim()
   if (!t) return false
+  if (hindiUncertain(t)) return false
+  if (hindiDecision(t)) return true
   if (isQuestion(t) || isNegated(t) || isUncertain(t)) return false
   // A hypothetical premise can contain agreement words without asserting it.
   if (/^(?:(?:what|even)\s+)?(?:if|unless|suppose|supposing|imagine|assuming)\b/i.test(t) ||
@@ -187,7 +197,7 @@ function participantForSpeaker(speaker, participants) {
   if (!s || /^(?:speaker|participant|unknown|guest)(?:\s*[-#:]?\s*\d+)?$/i.test(s)) return null
   const matches = (Array.isArray(participants) ? participants : [])
     .map((n) => normalize(n).trim())
-    .filter((n) => n !== '' && n.toLowerCase() === s)
+    .filter((n) => n !== '' && sameHindiName(n, s))
   return new Set(matches).size === 1 ? matches[0] : null
 }
 
@@ -199,6 +209,10 @@ export function resolveOwner(clause, participants, speaker) {
     .replace(/^.*?\b(?:agreed|decided|confirmed|approved)\s+that\s+/i, '')
     .replace(/^.*?,\s*/, '')
   if (isFirstPerson(c)) return participantForSpeaker(speaker, participants)
+  if (hasHindi(c) && hindiCommitment(c)) {
+    const owner = hindiOwner(c, participants, participantForSpeaker(speaker, participants))
+    if (owner) return owner
+  }
   const subject = /^(.*?)(?=\s+(?:will|must|has to|have to|needs? to|is going to|is responsible for|should)\b|'ll\b)/i.exec(c)
   if (!subject) return null
   const names = (Array.isArray(participants) ? participants : [])
@@ -221,12 +235,12 @@ export function addressedRequestOwner(text, participants) {
     .sort((a, b) => b.length - a.length)
 
   for (const name of names) {
-    const m = new RegExp(`^${escapeRegExp(name)}\\b[\\s,]*(.*)$`, 'is').exec(t)
+    const m = new RegExp(`^${escapeRegExp(name)}(?=$|[\\s,])[\\s,]*(.*)$`, 'is').exec(t)
     if (!m) continue
     const request = REQUEST.exec(m[1])
     if (!request) continue
     if (NOT_A_TASK.test(request[1]) || isNegated(m[1]) || isConditional(m[1])) continue
     return name
   }
-  return null
+  return hindiRequestOwner(text, participants)
 }

@@ -1,4 +1,5 @@
 import * as chrono from 'chrono-node'
+import { hindiDeadline } from './hindi.js'
 
 function pad(n) {
   return String(n).padStart(2, '0')
@@ -18,6 +19,9 @@ export function findDeadline(text, meetingDate) {
 
   // Noon local time keeps the reference safely inside the same day.
   const reference = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0)
+  if (formatLocal(reference) !== meetingDate) return null
+  const localHindiDate = hindiDeadline(text, reference)
+  if (localHindiDate) return localHindiDate
 
   const results = chrono.en.parse(String(text ?? ''), reference, { forwardDate: true })
   if (results.length === 0) return null

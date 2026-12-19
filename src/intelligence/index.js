@@ -8,7 +8,7 @@ export { calculateScore }
 
 // Lowercase and strip punctuation so repeated sentences compare as equal.
 function dedupeKey(text) {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim()
+  return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim()
 }
 
 // Extractive summary: up to 3 original sentences, decisions first,

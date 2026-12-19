@@ -9,6 +9,7 @@ import {
   addressedRequestOwner,
 } from './rules.js'
 import { findDeadline } from './dates.js'
+import { hasHindi, hindiWords, hindiQuestionKind, hindiSharesTopic, hindiUncertain, hindiHedgedDate, sameHindiName } from './hindi.js'
 
 const LOOKAHEAD_SENTENCES = 3
 const LOOKAHEAD_SECONDS = 30
@@ -54,10 +55,38 @@ function withinTime(from, to) {
   return true
 }
 
+function hindiAnswer(q, c, participants, date) {
+  const kind = hindiQuestionKind(q) ??
+    (/^who\b/i.test(q) ? 'who' : /^when\b/i.test(q) ? 'when' :
+      /^where\b/i.test(q) ? 'where' : /^why\b/i.test(q) ? 'why' :
+        WH_WORD.test(q) ? null : 'yesno')
+  const words = hindiWords(c)
+  if (isUncertain(c)) return false
+  if (kind === 'yesno') {
+    const response = words.filter((w) => !/^(?:ji|जी)$/.test(w))
+    const opener = /^(?:haan|han|ha|हाँ|हां|nahi|nahin|नहीं|नही|yes|no)$/
+    return opener.test(response[0] ?? '') &&
+      (response.length === 1 || hindiSharesTopic(q, c))
+  }
+  if (hindiUncertain(c) || hindiHedgedDate(c) || isNegated(c)) return false
+  if (kind === 'when') return findDeadline(c, date) !== null &&
+    (words.length <= 3 || hindiSharesTopic(q, c))
+  if (kind === 'where') return /(?:\b(?:mein|par)\b|में|पर)/i.test(c) || hindiSharesTopic(q, c)
+  if (kind === 'who') {
+    const bare = words.join(' ')
+    return (Array.isArray(participants) ? participants : []).some((name) =>
+      sameHindiName(name, bare)) || hindiSharesTopic(q, c) &&
+      (Array.isArray(participants) ? participants : []).some((name) =>
+        sameHindiName(name, words.slice(0, hindiWords(name).length).join(' ')))
+  }
+  return hindiSharesTopic(q, c)
+}
+
 function answers(question, candidate, participants, date, speaker) {
   const q = normalize(question).trim()
   const c = normalize(candidate).trim()
   if (!c || isQuestion(c)) return false
+  if (hasHindi(q) || hasHindi(c)) return hindiAnswer(q, c, participants, date)
 
   // A bare yes or no answers the immediately preceding question. A
   // longer response must refer to the same topic.
