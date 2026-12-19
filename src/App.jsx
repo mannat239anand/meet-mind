@@ -1,27 +1,44 @@
+import { useEffect, useSyncExternalStore } from 'react'
 import Workspace from './ui/Workspace.jsx'
-import { startRecording } from './audio/index.js'
+import { startRecording, transcribeAudio, prepareModel, getModelStatus } from './audio/index.js'
+import { analyzeWithHosted } from './intelligence/hosted-client.js'
+import { analyzeWithOllama } from './intelligence/ollama-client.js'
+import { analyzeMeeting, calculateScore } from './intelligence/index.js'
+import { createWorkspace } from './system/controller.js'
+import { registerShell } from './system/offline.js'
 
-// Shared shape only. Member 4 will replace the placeholders during integration.
-function unavailable() {
-  throw new Error('This action is not connected yet.')
-}
-
-const app = {
-  meeting: null,
-  audio: null,
-  history: [],
-  busy: false,
-  message: 'Base project ready. Meeting features are not connected yet.',
+const workspace = createWorkspace({
   startRecording,
-  process: unavailable,
-  editTask: unavailable,
-  save: unavailable,
-  open: unavailable,
-  remove: unavailable,
-  exportPDF: unavailable,
-  clear: unavailable,
-}
+  transcribeAudio,
+  prepareModel,
+  getModelStatus,
+  analyzeMeeting: (meeting, options) => options?.mode === 'hosted'
+    ? analyzeWithHosted(meeting, options)
+    : options?.mode === 'ollama'
+    ? analyzeWithOllama(meeting)
+    : { ...analyzeMeeting(meeting), analysisMode: 'local', analysisModel: null },
+  calculateScore,
+})
+
+registerShell().then(workspace.setShellCached)
 
 export default function App() {
+  const app = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot)
+
+  useEffect(() => {
+    workspace.initialize()
+    const updateNetwork = () => workspace.setOnline(navigator.onLine)
+    window.addEventListener('online', updateNetwork)
+    window.addEventListener('offline', updateNetwork)
+    window.addEventListener('focus', workspace.updateDay)
+    const timer = setInterval(workspace.updateDay, 60000)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', workspace.updateDay)
+      window.removeEventListener('online', updateNetwork)
+      window.removeEventListener('offline', updateNetwork)
+    }
+  }, [])
+
   return <Workspace app={app} />
 }
