@@ -35,3 +35,9 @@ The release build includes the real audio module. The synthetic audio module exi
 Repeat the production flow on the demo laptop after integration. Check actual microphone permission and capture, natural English and Hindi recordings, transcription accuracy, and a fresh offline recording after model preloading. Verify extracted owners and deadlines manually. Automatic speaker identification is unavailable and unknown owners remain unassigned. Rules can miss implicit tasks and decisions.
 
 The approximate initial Base model and runtime download is 107 MB. Large runtime and PDF chunks are expected in this local-processing prototype.
+
+## Local Ollama extension
+
+Ollama analysis is integrated through a local server endpoint for testing. The default model is Qwen3 4B. The interface offers explicit Ollama and local-rules modes, model readiness, supporting task quotes and reanalysis of saved transcripts. Named owner guesses without evidence are removed from tasks and guarded in summaries. Decision-only statements should not create duplicate tasks.
+
+Lint, build, 165 Node tests and five browser tests passed. Five live-model fictional evaluations passed. A production-browser run with real Whisper and Ollama verified saving, reloading and PDF export. See [local Ollama setup and validation](ollama.md). Hosted AWS analysis remains deferred.

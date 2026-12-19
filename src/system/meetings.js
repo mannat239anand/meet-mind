@@ -22,6 +22,7 @@ const seconds = (value) => (Number.isFinite(value) && value >= 0 ? value : 0)
 const evidence = (row) => ({
   segmentId: row.segmentId == null ? null : id(row.segmentId),
   timestamp: seconds(row.timestamp),
+  ...(text(row.evidenceQuote) ? { evidenceQuote: text(row.evidenceQuote) } : {}),
 })
 
 function taskFields(value) {
@@ -52,6 +53,8 @@ export function meetingRecord(m) {
     duration: seconds(m.duration),
     transcript: text(m.transcript),
     summary: text(m.summary),
+    analysisMode: m.analysisMode === 'ollama' ? 'ollama' : 'local',
+    analysisModel: text(m.analysisModel) || null,
     segments: (m.segments ?? []).map((s) => ({
       id: id(s.id),
       start: seconds(s.start),

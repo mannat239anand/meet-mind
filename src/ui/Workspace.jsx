@@ -257,9 +257,9 @@ function TaskRow({
           <label htmlFor={descId} className="mm-sr-only">
             Task description
           </label>
-          <input
+          <textarea
             id={descId}
-            type="text"
+            rows={2}
             className="mm-task-desc-input"
             value={displayedDesc}
             placeholder="Task description"
@@ -293,6 +293,11 @@ function TaskRow({
           </span>
         </div>
       </div>
+
+      {task.evidenceQuote && <details className="mm-hint">
+        <summary>Supporting transcript</summary>
+        <blockquote>{task.evidenceQuote}</blockquote>
+      </details>}
 
       <div className="mm-task-fields">
         <div className="mm-task-field">
@@ -445,6 +450,8 @@ export default function Workspace({ app }) {
   const [localBusy, setLocalBusy] = useState(false)
 
   // New Meeting form state
+  const [analysisMode, setAnalysisMode] = useState('ollama')
+  const [llmStatus, setLlmStatus] = useState(null)
   const [title, setTitle] = useState('')
   const [date, setDate] = useState(getLocalDateString)
   const [participantsText, setParticipantsText] = useState('')
@@ -763,6 +770,7 @@ export default function Workspace({ app }) {
 
     const details = {
       title: trimmedTitle,
+      analysisMode,
       date,
       participants: parsedParticipants,
     }
@@ -1579,6 +1587,28 @@ export default function Workspace({ app }) {
         </div>
       </section>
 
+      <section className="mm-card mm-form" aria-labelledby="mm-analysis-heading">
+        <h2 id="mm-analysis-heading">Meeting analysis</h2>
+        <label className="mm-label" htmlFor="mm-analysis-mode">Analysis method</label>
+        <select id="mm-analysis-mode" className="mm-select" value={analysisMode} disabled={actionDisabled} onChange={event => setAnalysisMode(event.target.value)}>
+          <option value="ollama">Ollama LLM — local summaries and task extraction</option>
+          <option value="local">Local rules — limited extraction accuracy</option>
+        </select>
+        <p className="mm-hint">Ollama runs on this computer. No API key is needed. Keep Ollama and this app server running. Analysis never switches methods silently.</p>
+        {analysisMode === 'ollama' && <>
+          <button type="button" className="mm-btn mm-btn-secondary" disabled={actionDisabled}
+            onClick={() => runAction('Could not check Ollama', async () => {
+              const response = await fetch('/api/llm/status')
+              if (!response.ok) throw new Error('Restart the local app server to enable Ollama.')
+              const status = await response.json()
+              setLlmStatus(status)
+            })}>Check Ollama</button>
+          <p role="status">{llmStatus
+            ? llmStatus.ready ? `Ollama ready — ${llmStatus.model}` : llmStatus.running ? `Model missing. Run ollama pull ${llmStatus.model}.` : 'Ollama is not running. Start ollama serve.'
+            : 'Select Check Ollama to verify the local model before processing.'}</p>
+        </>}
+      </section>
+
       <form className="mm-card mm-form" onSubmit={handleProcessSubmit} noValidate>
         <div className="mm-form-grid">
           <div className="mm-field">
@@ -2068,6 +2098,14 @@ export default function Workspace({ app }) {
 
         <div className="mm-summary-card">
           <h2>Summary</h2>
+          {typeof safeApp.reanalyze === 'function' && <button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" disabled={actionDisabled}
+            onClick={() => {
+              if (window.confirm('Replace the current summary, tasks, decisions and open questions with a new Ollama analysis? Task edits will be replaced. Saved history changes only when you save.')) {
+                runAction('Could not reanalyse meeting', () => safeApp.reanalyze('ollama'))
+              }
+            }}>Reanalyse with Ollama</button>}
+
+              <p className="mm-hint">Analysis method — {meeting.analysisMode === 'ollama' ? `Ollama · ${meeting.analysisModel || 'local model'}` : 'Local rules · limited accuracy'}</p>
           <p>{meeting.summary ? meeting.summary : 'No summary was provided for this meeting.'}</p>
         </div>
 

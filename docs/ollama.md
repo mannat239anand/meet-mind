@@ -1,0 +1,67 @@
+# Local LLM testing with Ollama
+
+The integration/prototype branch uses Ollama for local meeting summaries and extraction. It sends text, dates, participant names and transcript segments to the local app server, which calls Ollama at 127.0.0.1:11434. Audio is not sent to Ollama. There is no hosted LLM, API key or AWS deployment in this implementation.
+
+## Start the services
+
+Install Ollama using the installer from https://ollama.com/download or Homebrew on macOS.
+
+```sh
+brew install ollama
+ollama serve
+```
+
+Keep that terminal running. In another terminal, download the model once.
+
+```sh
+ollama pull qwen3:4b
+```
+
+The model is approximately 2.5 GB. It is stored in the user's Ollama model directory, outside the repository. Qwen3 4B was selected as a starting point for this 16 GB Apple Silicon Mac. Accuracy and speed must be evaluated on the target laptop.
+
+From the repository, build and run the local production preview.
+
+```sh
+npm run build
+npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
+```
+
+Open http://127.0.0.1:4173. Close older app tabs and reopen the address after rebuilding so that the updated service worker can activate.
+
+## Process a meeting
+
+Open New Meeting, select Ollama LLM under Analysis method, and select Check Ollama. Prepare Whisper separately if its model is not cached. Record or upload audio, stop recording, then select Process meeting. The transcript is produced by Whisper. Ollama produces the summary, tasks, decisions and open questions.
+
+For an existing saved meeting, open it from History and select Reanalyse with Ollama. Confirm that existing suggested items and task edits can be replaced. Reanalysis uses the saved transcript without retranscribing or needing the original recording. Review and save the new results. If analysis fails, the previous meeting and recording remain available.
+
+Local rules remains an explicit alternative with limited extraction accuracy. The app never falls back to it silently when Ollama fails. The selected provider and model are recorded with the meeting. Supporting transcript quotes can be expanded under tasks.
+
+## Behaviour and limits
+
+The prompt prioritizes assignments and decisions over greetings and topics. JSON Schema constrains the response format. Server-side validation checks response fields, cited segments, supporting quotes, owner evidence and deadline phrases. Unsupported owner guesses are changed to unassigned. If an owner guess affects the summary, the summary is rebuilt from normalized tasks and decisions so the same unsupported assignment cannot remain there. Calendar dates and accountability scores are calculated in code. Quotes and structural checks cannot establish that every generated interpretation is correct. Always review results.
+
+The local evaluation limit is 24,000 UTF-8 bytes for the serialized input, instructions and schema, 1,200 segments and a 180-second inference timeout. The conservative byte budget and 32,768-token context reserve space for the response, including for multilingual input. Oversized meetings fail clearly instead of being silently truncated. A larger context or chunked analysis is future work. Ollama is a separate local process and must remain running. No internet is required for inference after both models and app files are downloaded, but localhost services must stay available. Browser developer tools' Offline setting blocks localhost requests too and does not simulate simply disconnecting the laptop from the internet.
+
+The API is provided by a Vite server plugin for local development and preview. Copying dist to static hosting does not supply this endpoint. A hosted backend must be implemented separately for the later AWS version. Visitors will need that hosted backend to avoid installing Ollama themselves.
+
+## Verification
+
+```sh
+npm run lint
+npm test
+npm run build
+PW_CHANNEL=chrome npm run test:browser
+npm run test:ollama
+```
+
+The normal tests use fake provider responses for deterministic validation and interface checks. test:ollama calls the actual local model on five fictional transcripts. It checks names, distinct tasks, missing owners, dates, product durations and an open question. This small evaluation does not establish general accuracy, Hindi performance or physical microphone quality.
+
+To evaluate another installed local model, set OLLAMA_MODEL when starting the app and when running test:ollama. The app rejects cloud model names. The server endpoint remains loopback-only. No transcript content is logged by the app server or written to an evaluation artifact by the normal app.
+
+## Verified integration run
+
+On the integration branch, lint and the production build passed, along with 165 Node tests and five Playwright browser tests. All five real Qwen3 4B evaluations passed with the final prompt. These short fictional cases completed in approximately one to seven seconds each after model loading.
+
+A separate production-browser check processed synthetic English speech with real Whisper and real Ollama, produced one assigned task and one decision, saved the meeting, reopened it after reload and downloaded its PDF. The saved provider label and task owner were retained.
+
+The provided Rahul/Neha transcript was also checked privately, without adding its full text or recording to the repository. It produced two assigned tasks and kept Rahul's deadline unspecified while applying next Monday to Neha's task. These checks establish performance on the evaluated inputs and do not guarantee correctness for all meetings. Physical microphone quality, natural Hindi/Hinglish accuracy and long meetings still require evaluation.

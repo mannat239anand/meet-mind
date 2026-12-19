@@ -312,3 +312,31 @@ test('offline preparation publishes readiness, preserves the meeting and recover
   assert.equal(controller.getSnapshot().meeting.id, id)
   assert.equal(controller.getSnapshot().busy, false)
 })
+
+test('Ollama reanalysis preserves the recording and previous results on failure', async () => {
+  let shouldFail = false
+  const modes = []
+  const controller = createWorkspace({
+    ...dependencies,
+    analyzeMeeting: (_meeting, options) => {
+      modes.push(options?.mode)
+      if (shouldFail) throw new Error('Ollama unavailable')
+      return { ...report, analysisMode: options?.mode === 'ollama' ? 'ollama' : 'local', analysisModel: options?.mode === 'ollama' ? 'test:4b' : null }
+    },
+  })
+  await controller.initialize()
+  const blob = new Blob(['fictional'])
+  await controller.getSnapshot().process(blob, { ...details, analysisMode: 'ollama' })
+  assert.equal(controller.getSnapshot().meeting.analysisMode, 'ollama')
+  const original = controller.getSnapshot().meeting
+  shouldFail = true
+  await assert.rejects(controller.getSnapshot().reanalyze('ollama'), /Ollama unavailable/)
+  assert.equal(controller.getSnapshot().meeting, original)
+  assert.equal(controller.getSnapshot().audio, blob)
+  assert.equal(controller.getSnapshot().busy, false)
+  shouldFail = false
+  await controller.getSnapshot().reanalyze('ollama')
+  assert.equal(controller.getSnapshot().meeting.id, original.id)
+  assert.equal(controller.getSnapshot().audio, blob)
+  assert.deepEqual(modes, ['ollama', 'ollama', 'ollama'])
+})

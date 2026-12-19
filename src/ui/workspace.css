@@ -2272,3 +2272,11 @@
     width: 100%;
   }
 }
+
+/* Keep action descriptions readable while retaining inline editing. */
+textarea.mm-task-desc-input {
+  min-height: 4.5em;
+  line-height: 1.5;
+  white-space: normal;
+  resize: vertical;
+}

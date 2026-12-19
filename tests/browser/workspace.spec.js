@@ -53,6 +53,7 @@ test('real workspace and analysis preserve reviewed tasks and handle unsaved nav
   await page.locator('input[type=file]').setInputFiles({
     name: 'fictional.wav', mimeType: 'audio/wav', buffer: Buffer.from(JSON.stringify(chunks)),
   })
+  await page.getByLabel('Analysis method').selectOption('local')
   await click('Process meeting')
   await expect(page.locator('#mm-results-heading')).toHaveText('Integration review')
   await expect(page.getByText('Live captions', { exact: true })).toHaveCount(0)
@@ -100,4 +101,44 @@ test('real workspace and analysis preserve reviewed tasks and handle unsaved nav
   await click('Open')
   await expect(owners.first()).toHaveValue('Omar')
   expect(errors).toEqual([])
+})
+
+test('Ollama mode displays structured results, evidence and persistent provider labels', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/analysis', async route => {
+    const payload = route.request().postDataJSON()
+    expect(Object.keys(payload).sort()).toEqual(['date', 'participants', 'segments', 'title'])
+    expect(JSON.stringify(payload)).not.toContain('audio/wav')
+    requests++
+    await route.fulfill({ json: { analysis: {
+      summary: 'Zoya will proofread the notes.',
+      tasks: [{ id: 'task-1', description: 'Proofread the notes', owner: 'Zoya', deadline: null, status: 'pending', segmentId: 1, timestamp: 0, evidenceQuote: "I'll proofread the notes." }],
+      decisions: [], questions: [], accountabilityScore: 50, analysisMode: 'ollama', analysisModel: 'test:4b',
+    } } })
+  })
+  await page.goto(server.resolvedUrls.local[0])
+  await page.locator('nav').getByRole('button', { name: 'New Meeting' }).click()
+  await expect(page.getByLabel('Analysis method')).toHaveValue('ollama')
+  await page.getByPlaceholder('Weekly product sync').fill('LLM workflow')
+  await page.getByPlaceholder('Separate names with commas or new lines').fill('Zoya')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'fictional.wav', mimeType: 'audio/wav',
+    buffer: Buffer.from(JSON.stringify([{ text: "I'll proofread the notes.", timestamp: [0, 4], speaker: 'Zoya' }])),
+  })
+  await page.getByRole('button', { name: 'Process meeting', exact: true }).click()
+  await expect(page.locator('#mm-results-heading')).toHaveText('LLM workflow')
+  await expect(page.getByPlaceholder('Unassigned')).toHaveValue('Zoya')
+  await expect(page.getByText('Analysis method — Ollama · test:4b')).toBeVisible()
+  await page.getByText('Supporting transcript', { exact: true }).click()
+  await expect(page.locator('blockquote')).toHaveText("I'll proofread the notes.")
+  page.on('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Reanalyse with Ollama' }).click()
+  await expect.poll(() => requests).toBe(2)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Meeting saved', { exact: true }).first().waitFor()
+  await page.reload()
+  await page.locator('nav').getByRole('button', { name: 'History' }).click()
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.getByText('Analysis method — Ollama · test:4b')).toBeVisible()
+  await expect(page.getByPlaceholder('Unassigned')).toHaveValue('Zoya')
 })

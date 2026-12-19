@@ -76,3 +76,11 @@ Member 3 should return the complete analysis for each new recording. The control
 Member 4 owns the production service worker. The build script writes dist/sw.js from the static asset list. It ignores arbitrary runtime requests, private audio and archived PDFs. No API keys are required.
 
 The integrated App supplies Member 2's prepareModel and getModelStatus to the controller. Model preparation is separate from meeting processing and does not require a recording. Preserve transformers-cache during shell updates.
+
+## Local LLM analysis
+
+The New Meeting form passes analysisMode as ollama or local in the details argument to app.process. The controller supplies it as the mode option to the injected analysis function. App routes ollama to the same-origin /api/analysis endpoint. Vite development and preview expose that local endpoint through server/ollama.js.
+
+app.reanalyze('ollama') regenerates analysis from the open transcript. It preserves the current meeting and audio on failure, and marks successful results unsaved. The interface confirms replacement of existing suggested items first.
+
+Meeting records include analysisMode, analysisModel and optional evidenceQuote fields on extracted items. Older records default to local rules. The optional evidenceQuote is shown for task review and retained when saving. The analysis API validates exact quotes and maps source IDs and timestamps from the input. It does not accept model-supplied status, timestamps or calendar dates.

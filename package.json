@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "postbuild": "node scripts/build-offline.js",
     "test": "node --test",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:ollama": "node scripts/evaluate-ollama.mjs"
   },
   "dependencies": {
     "@fontsource/noto-sans-devanagari": "^5.3.2",

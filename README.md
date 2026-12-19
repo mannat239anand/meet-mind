@@ -1,6 +1,6 @@
 # MeetMind
 
-MeetMind is a browser-based meeting assistant. The integration prototype records or uploads audio, transcribes it locally with Whisper, extracts meeting summaries, tasks, decisions and open questions, and saves reviewed minutes and PDFs in this browser. It contains no AWS resources.
+MeetMind is a browser-based meeting assistant. The integration prototype records or uploads audio, transcribes it locally with Whisper, uses a local Ollama LLM to extract meeting summaries, tasks, decisions and open questions, and saves reviewed minutes and PDFs in this browser. It contains no AWS resources.
 
 ## Run locally
 
@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open the Local URL printed by Vite. Create a meeting, enter its details, upload audio or record with participant consent, stop recording, then select Process meeting. Review and edit the results before saving. Live captions are deferred. The model defaults to Whisper Base with automatic language selection. Speaker identification is unavailable, so first-person tasks may need manual ownership.
+Start Ollama and download its model using [the Ollama setup guide](docs/ollama.md), then open the Local URL printed by Vite. Create a meeting, enter its details, upload audio or record with participant consent, stop recording, then select Process meeting. Review and edit the results before saving. Live captions are deferred. The model defaults to Whisper Base with automatic language selection. Speaker identification is unavailable, so first-person tasks may need manual ownership.
 
 ## Verify a change
 
@@ -60,3 +60,5 @@ History belongs to the exact site and browser profile. Development and preview u
 Keep private recordings, transcripts, exports and credentials out of Git, tests and coding assistants.
 
 The local integration branch is `integration/prototype`. See [integration sources and verification](docs/integration.md) for the exact PR revisions and remaining demo checks.
+
+For local LLM setup, reanalysis of saved transcripts and live accuracy evaluations, read [Local LLM testing with Ollama](docs/ollama.md). AWS hosted analysis remains deferred.

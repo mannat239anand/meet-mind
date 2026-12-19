@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import Workspace from './ui/Workspace.jsx'
 import { startRecording, transcribeAudio, prepareModel, getModelStatus } from './audio/index.js'
+import { analyzeWithOllama } from './intelligence/ollama-client.js'
 import { analyzeMeeting, calculateScore } from './intelligence/index.js'
 import { createWorkspace } from './system/controller.js'
 import { registerShell } from './system/offline.js'
@@ -10,7 +11,9 @@ const workspace = createWorkspace({
   transcribeAudio,
   prepareModel,
   getModelStatus,
-  analyzeMeeting,
+  analyzeMeeting: (meeting, options) => options?.mode === 'ollama'
+    ? analyzeWithOllama(meeting)
+    : { ...analyzeMeeting(meeting), analysisMode: 'local', analysisModel: null },
   calculateScore,
 })
 

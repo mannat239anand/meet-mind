@@ -143,9 +143,21 @@ export function createWorkspace({
         const { transcript, segments, duration, language } = result
         const input = meetingRecord({ ...meta, transcript, segments, duration, language })
         publish({ message: 'Analyzing meeting…' })
-        const analysis = await analyzeMeeting(input)
+        const mode = details.analysisMode === 'ollama' ? 'ollama' : 'local'
+        publish({ message: mode === 'ollama' ? 'Ollama is generating meeting minutes locally…' : 'Analyzing with local rules…' })
+        const analysis = await analyzeMeeting(input, { mode })
         const meeting = meetingRecord({ ...input, ...analysis })
         publish({ meeting, audio: blob, dirty: true, message: 'Review the results before saving.' })
+        return meeting
+      }),
+    reanalyze: (mode = 'ollama') =>
+      run(async () => {
+        const existing = current()
+        const input = meetingRecord({ ...existing, summary: '', tasks: [], decisions: [], questions: [] })
+        publish({ message: 'Ollama is generating meeting minutes locally…' })
+        const analysis = await analyzeMeeting(input, { mode })
+        const meeting = meetingRecord({ ...input, ...analysis })
+        publish({ meeting, dirty: true, message: 'New analysis ready. Review before saving.' })
         return meeting
       }),
     editTask(id, patch) {
