@@ -68,3 +68,5 @@ Keep private recordings, transcripts, exports and credentials out of Git, tests 
 The local integration branch is `integration/prototype`. See [integration sources and verification](docs/integration.md) for the exact PR revisions and remaining demo checks.
 
 For local LLM setup, reanalysis of saved transcripts and live accuracy evaluations, read [Local LLM testing with Ollama](docs/ollama.md). AWS hosted analysis remains deferred. The optional Groq Free integration is documented [here](docs/hosted-analysis.md).
+
+For the tester release on AWS Lambda, see [deployment and access settings](deploy/README.md).
