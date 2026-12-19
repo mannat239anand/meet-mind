@@ -466,6 +466,10 @@ export default function Workspace({ app }) {
   // Dashboard filter state
   const [dashStatusFilter, setDashStatusFilter] = useState('all') // 'all' | 'pending' | 'done' | 'overdue' | 'due_today'
   const [dashOwnerFilter, setDashOwnerFilter] = useState('all')
+  const [historyQuery, setHistoryQuery] = useState('')
+  const [historyFrom, setHistoryFrom] = useState('')
+  const [historyTo, setHistoryTo] = useState('')
+  const [includeTranscript, setIncludeTranscript] = useState(false)
 
   // Results & source verification state
   const [activeSegmentId, setActiveSegmentId] = useState(null)
@@ -787,7 +791,7 @@ export default function Workspace({ app }) {
   }
 
   const handleExportPDF = () => {
-    runAction('Could not export PDF', () => safeApp.exportPDF())
+    runAction('Could not export PDF', () => safeApp.exportPDF(includeTranscript ? { includeTranscript: true } : undefined))
   }
 
   const handleCloseMeeting = () => {
@@ -806,6 +810,12 @@ export default function Workspace({ app }) {
       openResultsOnResolve: true,
     })
   }
+
+  const filteredHistory = history.filter((item) => {
+    const query = historyQuery.trim().toLocaleLowerCase()
+    return (!query || String(item.title || '').toLocaleLowerCase().includes(query)) &&
+      (!historyFrom || (item.date || '') >= historyFrom) && (!historyTo || (item.date || '') <= historyTo)
+  })
 
   const handleConfirmDelete = () => {
     if (!deleteTarget) return
@@ -1832,6 +1842,13 @@ export default function Workspace({ app }) {
         </button>
       </div>
 
+      {history.length > 0 && <div className="mm-section-card" style={{ marginBottom: 20 }}>
+        <label>Search title <input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} /></label>
+        <label>From <input type="date" value={historyFrom} onChange={(event) => setHistoryFrom(event.target.value)} /></label>
+        <label>To <input type="date" value={historyTo} onChange={(event) => setHistoryTo(event.target.value)} /></label>
+        <button type="button" className="mm-btn mm-btn-ghost mm-btn-sm" onClick={() => { setHistoryQuery(''); setHistoryFrom(''); setHistoryTo('') }}>Clear filters</button>
+        <label><input type="checkbox" checked={includeTranscript} onChange={(event) => setIncludeTranscript(event.target.checked)} /> Include transcript in PDF exports</label>
+      </div>}
       {history.length === 0 ? (
         <div className="mm-empty">
           <div className="mm-home-empty-icon" aria-hidden="true">
@@ -1848,8 +1865,8 @@ export default function Workspace({ app }) {
           </div>
         </div>
       ) : (
-        <div className="mm-history-list">
-          {history.map((item) => {
+        filteredHistory.length === 0 ? <div className="mm-empty"><h2>No meetings match</h2><p>Try changing or clearing the search filters.</p></div> : <div className="mm-history-list">
+          {filteredHistory.map((item) => {
             const itemParticipants = getParticipantNames(item)
             const itemTasks = Array.isArray(item.tasks) ? item.tasks.length : null
             const itemScore = formatScore(item.accountabilityScore)
@@ -1891,6 +1908,8 @@ export default function Workspace({ app }) {
                   >
                     Open
                   </button>
+                  {typeof safeApp.openArchive === 'function' && <button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" onClick={() => runAction('Could not open archived PDF', () => safeApp.openArchive(item.id))}>View PDF</button>}
+                  {typeof safeApp.downloadArchive === 'function' && <button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" onClick={() => runAction('Could not download archived PDF', () => safeApp.downloadArchive(item.id))}>Download PDF</button>}
                   <button
                     type="button"
                     className="mm-btn mm-btn-danger-outline mm-btn-sm"
