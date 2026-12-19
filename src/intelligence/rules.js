@@ -141,3 +141,27 @@ export function isDecision(text) {
   if (isQuestion(t) || isNegated(t) || isUncertain(t)) return false
   return /\b(we(\s+all)?|everyone|all|the team)\s+(have\s+)?(decided|agreed|approved|confirmed)\b|\b(it'?s|it is|that'?s|that is)\s+(decided|agreed|settled|final|approved)\b|\b(final\s+)?decision\s+is\b/i.test(t)
 }
+const FILLER = /^(?:(?:ok|okay|so|well|and|then|yes|yeah|sure|right|alright)\b[\s,]*)*/i
+
+// True when the clause is a first-person singular promise: "I will...", "I'll...".
+export function isFirstPerson(text) {
+  const c = normalize(text).trim().replace(FILLER, '')
+  return /^i(?=\s|'|,|$)/i.test(c)
+}
+
+// The participant whose name exactly matches the speaker label, or null.
+function participantForSpeaker(speaker, participants) {
+  const s = normalize(speaker).trim().toLowerCase()
+  if (!s) return null
+  const matches = (Array.isArray(participants) ? participants : [])
+    .map((n) => normalize(n).trim())
+    .filter((n) => n !== '' && n.toLowerCase() === s)
+  return new Set(matches).size === 1 ? matches[0] : null
+}
+
+// First-person promises belong to the speaker (if they are a known participant).
+// Everything else uses the participant named in the clause. Never guess.
+export function resolveOwner(clause, participants, speaker) {
+  if (isFirstPerson(clause)) return participantForSpeaker(speaker, participants)
+  return findOwner(clause, participants)
+}

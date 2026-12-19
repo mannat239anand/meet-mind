@@ -1,5 +1,5 @@
 import { splitSentences } from './sentences.js'
-import { isQuestion, isDecision, commitmentClauses, findOwner } from './rules.js'
+import { isQuestion, isDecision, commitmentClauses, resolveOwner } from './rules.js'
 import { findDeadline } from './dates.js'
 import { calculateScore } from './scoring.js'
 
@@ -54,7 +54,7 @@ export function analyzeMeeting(meeting) {
           tasks.push({
             id: `task-${tasks.length + 1}`,
             description: clause,
-            owner: findOwner(clause, participants),
+            owner: resolveOwner(clause, participants, s.speaker),
             deadline: findDeadline(clause, date),
             status: 'pending',
             ...evidence,

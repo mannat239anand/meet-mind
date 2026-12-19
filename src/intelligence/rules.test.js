@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isQuestion, isCommitment, findOwner, isDecision, isNegated, commitmentClauses } from './rules.js'
+import { isQuestion, isCommitment, findOwner, isDecision, isNegated, commitmentClauses, isFirstPerson, resolveOwner } from './rules.js'
 
 test('detects a question mark', () => {
   assert.equal(isQuestion('Who owns the venue?'), true)
@@ -174,4 +174,37 @@ test('the same statements without punctuation are still not questions', () => {
   ]) {
     assert.equal(isQuestion(s), false, s)
   }
+})
+test('recognises first-person promises', () => {
+  for (const s of ["I'll send the notes.", 'I will book it', 'i will book it', 'Okay, I will book it', "So I'll send it"]) {
+    assert.equal(isFirstPerson(s), true, s)
+  }
+  for (const s of ['Ravi will send it', 'We will send it', 'I.T. will send it', 'Ice will melt', '']) {
+    assert.equal(isFirstPerson(s), false, s)
+  }
+})
+
+test('a first-person owner comes from a speaker who is a participant', () => {
+  assert.equal(resolveOwner("I'll send the notes.", ['Ravi', 'Priya'], 'Priya'), 'Priya')
+  assert.equal(resolveOwner("I'll send the notes.", ['Ravi', 'Priya'], 'priya'), 'Priya')
+  assert.equal(resolveOwner('I’ll send the notes.', ['Ravi', 'Priya'], ' Ravi '), 'Ravi')
+})
+
+test('an unknown, missing or non-participant speaker leaves the owner null', () => {
+  assert.equal(resolveOwner("I'll send the notes.", ['Ravi'], 'Speaker 1'), null)
+  assert.equal(resolveOwner("I'll send the notes.", ['Ravi'], undefined), null)
+  assert.equal(resolveOwner("I'll send the notes.", ['Ravi'], null), null)
+  assert.equal(resolveOwner("I'll send the notes.", ['Ravi'], ''), null)
+  assert.equal(resolveOwner("I'll send the notes.", [], 'Ravi'), null)
+})
+
+test('in a first-person promise the speaker is the owner, not the person mentioned', () => {
+  assert.equal(resolveOwner("I'll ask Priya to send it.", ['Ravi', 'Priya'], 'Ravi'), 'Ravi')
+  assert.equal(resolveOwner("I'll ask Priya to send it.", ['Ravi', 'Priya']), null)
+})
+
+test('third-person and "we" clauses ignore the speaker', () => {
+  assert.equal(resolveOwner('Asha will send the notes.', ['Ravi', 'Asha'], 'Ravi'), 'Asha')
+  assert.equal(resolveOwner('Someone will send the notes.', ['Ravi', 'Asha'], 'Ravi'), null)
+  assert.equal(resolveOwner("We'll send the notes.", ['Ravi'], 'Ravi'), null)
 })

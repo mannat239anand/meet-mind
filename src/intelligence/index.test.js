@@ -186,3 +186,45 @@ test('a realistic meeting with no punctuation and a split sentence', () => {
   assert.equal(r.accountabilityScore, 67)
   assert.ok(r.summary.startsWith('we decided to launch on Monday'))
 })
+test('a first-person promise gets the speaker as owner, and tasks stay contract-shaped', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19', // a Saturday
+    participants: ['Ravi', 'Priya'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: "I'll send the notes by Friday.", speaker: 'Priya' },
+      { id: 2, start: 4, end: 7, text: 'I will book the venue.', speaker: 'Speaker 2' },
+      { id: 3, start: 8, end: 11, text: 'I will update the slides.' },
+    ],
+  })
+  assert.deepEqual(r.tasks.map((t) => t.owner), ['Priya', null, null])
+  assert.deepEqual(r.tasks.map((t) => t.deadline), ['2026-12-25', null, null])
+  assert.equal('speaker' in r.tasks[0], false)
+  assert.equal(r.accountabilityScore, 33)
+})
+
+test('a promise split across two segments keeps the speaker', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi', 'Priya'],
+    segments: [
+      { id: 1, start: 0, end: 1, text: 'I will', speaker: 'Ravi' },
+      { id: 2, start: 1.2, end: 3, text: 'send the report tomorrow.', speaker: 'Ravi' },
+    ],
+  })
+  assert.equal(r.tasks.length, 1)
+  assert.equal(r.tasks[0].owner, 'Ravi')
+  assert.equal(r.tasks[0].deadline, '2026-12-20')
+  assert.equal(r.tasks[0].segmentId, 1)
+})
+
+test('speaker ownership applies only to the first-person clause', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi', 'Priya'],
+    segments: [
+      { id: 1, start: 0, end: 4, text: "Ravi won't present, but I will send the notes.", speaker: 'Priya' },
+    ],
+  })
+  assert.equal(r.tasks.length, 1)
+  assert.equal(r.tasks[0].owner, 'Priya')
+})
