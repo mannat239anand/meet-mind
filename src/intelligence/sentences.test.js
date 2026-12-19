@@ -61,3 +61,59 @@ test('splits on the Hindi danda and preserves Unicode', () => {
   assert.equal(r[0].text, 'रवि रिपोर्ट भेजेगा।')
   assert.equal(r[1].text, 'We will meet on Monday.')
 })
+test('keeps the speaker label when supplied and omits it when not', () => {
+  const r = splitSentences([
+    { id: 1, start: 0, end: 2, text: 'I will send it.', speaker: 'Ravi' },
+    { id: 2, start: 2, end: 4, text: 'Fine.' },
+  ])
+  assert.equal(r[0].speaker, 'Ravi')
+  assert.equal('speaker' in r[1], false)
+})
+
+test('joins a sentence split across two segments', () => {
+  const r = splitSentences([
+    { id: 1, start: 0, end: 1.5, text: "Ravi won't" },
+    { id: 2, start: 1.6, end: 4, text: 'need to resend the file.' },
+  ])
+  assert.equal(r.length, 1)
+  assert.equal(r[0].text, "Ravi won't need to resend the file.")
+  assert.equal(r[0].segmentId, 1)
+  assert.equal(r[0].timestamp, 0)
+  assert.deepEqual(r[0].segmentIds, [1, 2])
+})
+
+test('a chain of fragments joins into one sentence', () => {
+  const r = splitSentences([
+    { id: 1, start: 0, end: 1, text: 'Ravi will' },
+    { id: 2, start: 1, end: 2, text: 'send the' },
+    { id: 3, start: 2, end: 3, text: 'notes by Friday.' },
+  ])
+  assert.equal(r.length, 1)
+  assert.equal(r[0].text, 'Ravi will send the notes by Friday.')
+  assert.deepEqual(r[0].segmentIds, [1, 2, 3])
+})
+
+test('does not join segments from different speakers', () => {
+  const r = splitSentences([
+    { id: 1, start: 0, end: 1, text: 'We will', speaker: 'Ravi' },
+    { id: 2, start: 1.2, end: 3, text: 'Okay then.', speaker: 'Priya' },
+  ])
+  assert.equal(r.length, 2)
+  assert.equal(r[0].text, 'We will')
+})
+
+test('does not join across a long pause', () => {
+  const r = splitSentences([
+    { id: 1, start: 0, end: 1, text: 'I will' },
+    { id: 2, start: 20, end: 22, text: 'Lunch is ready.' },
+  ])
+  assert.equal(r.length, 2)
+})
+
+test('unpunctuated but complete segments stay separate', () => {
+  const r = splitSentences([
+    { id: 1, start: 0, end: 2, text: 'Ravi will send the notes' },
+    { id: 2, start: 2, end: 4, text: 'Priya will book the venue' },
+  ])
+  assert.equal(r.length, 2)
+})

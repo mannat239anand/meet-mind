@@ -126,3 +126,14 @@ test('predictions and scheduled events do not become tasks', () => {
   assert.equal(r.tasks[0].owner, 'Ravi')
   assert.equal(r.tasks[0].segmentId, 3)
 })
+test('the second half of a split negated sentence is not a false commitment', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi'],
+    segments: [
+      { id: 1, start: 0, end: 1.5, text: "Ravi won't" },
+      { id: 2, start: 1.6, end: 4, text: 'need to resend the file.' },
+    ],
+  })
+  assert.equal(r.tasks.length, 0)
+})
