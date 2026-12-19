@@ -4,6 +4,7 @@ import './workspace.css'
 const VIEWS = [
   { id: 'home', label: 'Home' },
   { id: 'new', label: 'New Meeting' },
+  { id: 'dashboard', label: 'Dashboard' },
   { id: 'history', label: 'History' },
   { id: 'results', label: 'Results' },
 ]
@@ -422,6 +423,24 @@ export default function Workspace({ app }) {
   const isOnline = typeof safeApp.online === 'boolean' ? safeApp.online : null
   const isShellCached = Boolean(safeApp.shellCached)
   const statusMessage = typeof safeApp.message === 'string' ? safeApp.message : ''
+  const hasDashboard = Boolean(safeApp.dashboard && typeof safeApp.dashboard === 'object')
+  const dashboardData = hasDashboard ? safeApp.dashboard : null
+  const dashTotals = dashboardData?.totals ?? null
+  const rawDashTasks = dashboardData?.tasks
+  const rawDashReminders = dashboardData?.reminders
+  const rawDashChanges = dashboardData?.changes
+  const dashTasks = useMemo(
+    () => (Array.isArray(rawDashTasks) ? rawDashTasks : []),
+    [rawDashTasks],
+  )
+  const dashReminders = useMemo(
+    () => (Array.isArray(rawDashReminders) ? rawDashReminders : []),
+    [rawDashReminders],
+  )
+  const dashChanges = useMemo(
+    () => (Array.isArray(rawDashChanges) ? rawDashChanges : []),
+    [rawDashChanges],
+  )
 
   const [view, setView] = useState(() => (meeting ? 'results' : 'home'))
   const [notice, setNotice] = useState(null) // { type: 'error' | 'success', title, detail }
@@ -443,6 +462,10 @@ export default function Workspace({ app }) {
   const [recError, setRecError] = useState('')
   const recorderRef = useRef(null)
   const fileInputRef = useRef(null)
+
+  // Dashboard filter state
+  const [dashStatusFilter, setDashStatusFilter] = useState('all') // 'all' | 'pending' | 'done' | 'overdue' | 'due_today'
+  const [dashOwnerFilter, setDashOwnerFilter] = useState('all')
 
   // Results & source verification state
   const [activeSegmentId, setActiveSegmentId] = useState(null)
@@ -950,6 +973,44 @@ export default function Workspace({ app }) {
     : 0
   const recentHistory = history.slice(0, 3)
 
+  // Dashboard helpers derived directly from app.dashboard arrays (no re-calculation of totals/overdue)
+  const dueTodayKeys = useMemo(() => {
+    const keys = new Set()
+    for (const item of dashReminders) {
+      if (!item?.overdue) {
+        keys.add(`${JSON.stringify(item.meetingId)}::${JSON.stringify(item.id)}`)
+      }
+    }
+    return keys
+  }, [dashReminders])
+
+  const dashOwners = useMemo(() => {
+    const set = new Set()
+    for (const task of dashTasks) {
+      if (task?.owner && typeof task.owner === 'string' && task.owner.trim()) {
+        set.add(task.owner.trim())
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b))
+  }, [dashTasks])
+
+  const filteredDashTasks = useMemo(() => {
+    return dashTasks.filter((task) => {
+      if (!task) return false
+      const key = `${JSON.stringify(task.meetingId)}::${JSON.stringify(task.id)}`
+      if (dashStatusFilter === 'pending' && task.status === 'done') return false
+      if (dashStatusFilter === 'done' && task.status !== 'done') return false
+      if (dashStatusFilter === 'overdue' && !task.overdue) return false
+      if (dashStatusFilter === 'due_today' && !dueTodayKeys.has(key)) return false
+      if (dashOwnerFilter === '__unassigned__') {
+        if (task.owner) return false
+      } else if (dashOwnerFilter !== 'all' && task.owner !== dashOwnerFilter) {
+        return false
+      }
+      return true
+    })
+  }, [dashTasks, dashStatusFilter, dashOwnerFilter, dueTodayKeys])
+
   /* ---------- Render Screens ---------- */
 
   const renderHome = () => (
@@ -982,6 +1043,39 @@ export default function Workspace({ app }) {
             <span>Open history{history.length > 0 ? ` (${history.length})` : ''}</span>
           </button>
         </div>
+
+        {dashTotals && dashTotals.meetings > 0 && (
+          <div className="mm-home-quick-stats" aria-label="Workspace overview">
+            <button
+              type="button"
+              className="mm-home-stat-chip mm-tabular"
+              onClick={() => navigate('dashboard')}
+            >
+              {dashTotals.pending} pending
+            </button>
+            {dashReminders.length > 0 && (
+              <button
+                type="button"
+                className="mm-home-stat-chip mm-tabular"
+                onClick={() => navigate('dashboard')}
+              >
+                {dashReminders.length} follow-up {dashReminders.length === 1 ? 'reminder' : 'reminders'}
+              </button>
+            )}
+            {dashTotals.overdue > 0 && (
+              <button
+                type="button"
+                className="mm-home-stat-chip mm-tabular"
+                onClick={() => {
+                  setDashStatusFilter('overdue')
+                  navigate('dashboard')
+                }}
+              >
+                {dashTotals.overdue} overdue
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <hr className="mm-home-divider" />
@@ -1079,6 +1173,334 @@ export default function Workspace({ app }) {
       </div>
     </section>
   )
+
+  const renderDashboard = () => {
+    if (!hasDashboard || !dashTotals) {
+      return (
+        <section aria-labelledby="mm-dash-empty-heading">
+          <div className="mm-page-head">
+            <div>
+              <h1 id="mm-dash-empty-heading">Dashboard</h1>
+              <p>Consolidated task status, follow-up reminders, and decision changes.</p>
+            </div>
+          </div>
+          <div className="mm-empty">
+            <h2>Dashboard unavailable</h2>
+            <p>
+              Dashboard summaries are supplied by the system controller. Connect Member 4&apos;s controller to view live totals and reminders.
+            </p>
+          </div>
+        </section>
+      )
+    }
+
+    const dueTodayCount = dueTodayKeys.size
+    const hasDashFilters = dashStatusFilter !== 'all' || dashOwnerFilter !== 'all'
+
+    return (
+      <section className="mm-dashboard" aria-labelledby="mm-dash-heading">
+        <div className="mm-page-head" style={{ marginBottom: 0 }}>
+          <div>
+            <h1 id="mm-dash-heading">Dashboard</h1>
+            <p>Saved tasks, follow-up reminders, and decision changes across your local history.</p>
+          </div>
+          <button
+            type="button"
+            className="mm-btn mm-btn-secondary mm-btn-sm"
+            onClick={() => navigate('history')}
+          >
+            Browse history
+          </button>
+        </div>
+
+        {/* Stat totals supplied directly by app.dashboard.totals */}
+        <div className="mm-stats-grid" aria-label="Workspace totals">
+          <div className="mm-stat-card">
+            <span className="mm-stat-label">Meetings</span>
+            <span className="mm-stat-value mm-tabular">{dashTotals.meetings}</span>
+            <span className="mm-stat-sub">Saved locally</span>
+          </div>
+          <div className="mm-stat-card">
+            <span className="mm-stat-label">Total duration</span>
+            <span className="mm-stat-value mm-tabular">{formatSeconds(dashTotals.seconds)}</span>
+            <span className="mm-stat-sub">Recorded audio</span>
+          </div>
+          <div className="mm-stat-card">
+            <span className="mm-stat-label">Decisions</span>
+            <span className="mm-stat-value mm-tabular">{dashTotals.decisions}</span>
+            <span className="mm-stat-sub">{dashChanges.length} linked changes</span>
+          </div>
+          <div className="mm-stat-card">
+            <span className="mm-stat-label">Active tasks</span>
+            <span className="mm-stat-value mm-tabular">{dashTotals.tasks}</span>
+            <span className="mm-stat-sub">Confirmed &amp; unreviewed</span>
+          </div>
+          <div className="mm-stat-card">
+            <span className="mm-stat-label">Pending</span>
+            <span className="mm-stat-value mm-tabular">{dashTotals.pending}</span>
+            <span className="mm-stat-sub">Open action items</span>
+          </div>
+          <div className="mm-stat-card">
+            <span className="mm-stat-label">Completed</span>
+            <span className="mm-stat-value mm-tabular">{dashTotals.completed}</span>
+            <span className="mm-stat-sub">Marked done</span>
+          </div>
+          <div className={`mm-stat-card ${dashTotals.overdue > 0 ? 'mm-stat-card-danger' : ''}`}>
+            <span className="mm-stat-label">Overdue</span>
+            <span className="mm-stat-value mm-tabular">{dashTotals.overdue}</span>
+            <span className="mm-stat-sub">Past deadline</span>
+          </div>
+          <div className={`mm-stat-card ${dueTodayCount > 0 ? 'mm-stat-card-warn' : ''}`}>
+            <span className="mm-stat-label">Due today</span>
+            <span className="mm-stat-value mm-tabular">{dueTodayCount}</span>
+            <span className="mm-stat-sub">Local date {safeApp.today || getLocalDateString()}</span>
+          </div>
+        </div>
+
+        <div className="mm-dash-grid">
+          {/* Follow-up reminders */}
+          <section className="mm-section-card" aria-labelledby="mm-reminders-heading">
+            <div className="mm-section-head">
+              <h2 id="mm-reminders-heading">
+                Follow-up reminders
+                <span className="mm-badge mm-badge-neutral mm-tabular">{dashReminders.length}</span>
+              </h2>
+            </div>
+
+            {dashReminders.length === 0 ? (
+              <p className="mm-muted-note">
+                No pending tasks are due today or overdue. Reminders stay local inside this app.
+              </p>
+            ) : (
+              <div className="mm-dash-list">
+                {dashReminders.map((task) => (
+                  <article
+                    key={`rem-${JSON.stringify(task.meetingId)}-${JSON.stringify(task.id)}`}
+                    className={`mm-dash-row ${task.overdue ? 'mm-dash-row-overdue' : 'mm-dash-row-today'}`}
+                  >
+                    <div className="mm-dash-row-info">
+                      <p className="mm-dash-row-title">{task.description || 'Untitled task'}</p>
+                      <div className="mm-dash-row-meta mm-tabular">
+                        <span className={`mm-badge ${task.overdue ? 'mm-badge-overdue' : 'mm-badge-today'}`}>
+                          {task.overdue ? 'Overdue' : 'Due today'}
+                        </span>
+                        <span>{task.owner || 'Unassigned'}</span>
+                        <span>Due {task.deadline}</span>
+                        <span>{task.meetingTitle || 'Saved meeting'}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="mm-btn mm-btn-secondary mm-btn-sm"
+                      disabled={actionDisabled}
+                      onClick={() => handleOpenMeeting(task.meetingId)}
+                    >
+                      Open meeting
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Decision changes */}
+          <section className="mm-section-card" aria-labelledby="mm-changes-heading">
+            <div className="mm-section-head">
+              <h2 id="mm-changes-heading">
+                Decision changes
+                <span className="mm-badge mm-badge-neutral mm-tabular">{dashChanges.length}</span>
+              </h2>
+            </div>
+
+            {dashChanges.length === 0 ? (
+              <p className="mm-muted-note">
+                No decision changes linked yet. Open a meeting in Results to link a decision to an earlier one it replaces.
+              </p>
+            ) : (
+              <div className="mm-dash-list">
+                {dashChanges.map((change, index) => (
+                  <article
+                    key={`change-${JSON.stringify(change.current?.meetingId)}-${JSON.stringify(change.current?.segmentId)}-${index}`}
+                    className="mm-dash-row"
+                  >
+                    <div className="mm-change-pair">
+                      <div className="mm-change-side">
+                        <strong>Previous decision</strong>
+                        {change.previous ? (
+                          <>
+                            <p>{change.previous.text || 'Untitled decision'}</p>
+                            <span className="mm-hint mm-tabular">
+                              {change.previous.meetingTitle}
+                              {change.previous.date ? ` · ${change.previous.date}` : ''}
+                            </span>
+                          </>
+                        ) : (
+                          <p className="mm-muted-note">Earlier meeting or decision is no longer available.</p>
+                        )}
+                      </div>
+                      <div className="mm-change-side mm-change-side-new">
+                        <strong>Updated decision</strong>
+                        <p>{change.current?.text || 'Untitled decision'}</p>
+                        <span className="mm-hint mm-tabular">
+                          {change.current?.meetingTitle}
+                          {change.current?.date ? ` · ${change.current.date}` : ''}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mm-decision-actions" style={{ width: '100%', justifyContent: 'flex-end' }}>
+                      {change.previous && (
+                        <button
+                          type="button"
+                          className="mm-btn mm-btn-ghost mm-btn-sm"
+                          disabled={actionDisabled}
+                          onClick={() => handleOpenMeeting(change.previous.meetingId)}
+                        >
+                          Open previous
+                        </button>
+                      )}
+                      {change.current && (
+                        <button
+                          type="button"
+                          className="mm-btn mm-btn-secondary mm-btn-sm"
+                          disabled={actionDisabled}
+                          onClick={() => handleOpenMeeting(change.current.meetingId)}
+                        >
+                          Open updated
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* All accepted & unreviewed tasks */}
+        <section className="mm-section-card" aria-labelledby="mm-dash-tasks-heading">
+          <div className="mm-section-head">
+            <h2 id="mm-dash-tasks-heading">
+              Tracked tasks
+              <span className="mm-badge mm-badge-neutral mm-tabular">{filteredDashTasks.length}</span>
+            </h2>
+          </div>
+
+          <div className="mm-dash-filter-bar">
+            <div className="mm-field">
+              <label htmlFor="mm-dash-status-filter" className="mm-label">
+                Status
+              </label>
+              <select
+                id="mm-dash-status-filter"
+                className="mm-select"
+                value={dashStatusFilter}
+                onChange={(event) => setDashStatusFilter(event.target.value)}
+              >
+                <option value="all">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="done">Completed</option>
+                <option value="overdue">Overdue</option>
+                <option value="due_today">Due today</option>
+              </select>
+            </div>
+
+            <div className="mm-field">
+              <label htmlFor="mm-dash-owner-filter" className="mm-label">
+                Owner
+              </label>
+              <select
+                id="mm-dash-owner-filter"
+                className="mm-select"
+                value={dashOwnerFilter}
+                onChange={(event) => setDashOwnerFilter(event.target.value)}
+              >
+                <option value="all">All owners</option>
+                <option value="__unassigned__">Unassigned</option>
+                {dashOwners.map((owner) => (
+                  <option key={owner} value={owner}>
+                    {owner}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasDashFilters && (
+              <button
+                type="button"
+                className="mm-btn mm-btn-ghost mm-btn-sm"
+                onClick={() => {
+                  setDashStatusFilter('all')
+                  setDashOwnerFilter('all')
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+
+          {dashTasks.length === 0 ? (
+            <p className="mm-muted-note">
+              No active tasks in saved meetings yet. Rejected tasks are excluded automatically.
+            </p>
+          ) : filteredDashTasks.length === 0 ? (
+            <p className="mm-muted-note">No tasks match the selected filters.</p>
+          ) : (
+            <div className="mm-dash-list">
+              {filteredDashTasks.map((task) => {
+                const taskKey = `${JSON.stringify(task.meetingId)}::${JSON.stringify(task.id)}`
+                const isDueToday = dueTodayKeys.has(taskKey)
+                const reviewLabel =
+                  task.review === 'confirmed' ? 'Confirmed' : 'Unreviewed'
+                return (
+                  <article
+                    key={taskKey}
+                    className={`mm-dash-row ${task.overdue ? 'mm-dash-row-overdue' : isDueToday ? 'mm-dash-row-today' : ''}`}
+                  >
+                    <div className="mm-dash-row-info">
+                      <p className="mm-dash-row-title">{task.description || 'Untitled task'}</p>
+                      <div className="mm-dash-row-meta mm-tabular">
+                        <span
+                          className={`mm-badge ${
+                            task.review === 'confirmed'
+                              ? 'mm-badge-review-confirmed'
+                              : 'mm-badge-review-unreviewed'
+                          }`}
+                        >
+                          {reviewLabel}
+                        </span>
+                        <span
+                          className={`mm-badge ${
+                            task.status === 'done' ? 'mm-badge-done' : 'mm-badge-pending'
+                          }`}
+                        >
+                          {task.status === 'done' ? 'Done' : 'Pending'}
+                        </span>
+                        {task.overdue && <span className="mm-badge mm-badge-overdue">Overdue</span>}
+                        {!task.overdue && isDueToday && (
+                          <span className="mm-badge mm-badge-today">Due today</span>
+                        )}
+                        <span>{task.owner || 'Unassigned'}</span>
+                        <span>{task.deadline ? `Due ${task.deadline}` : 'No deadline'}</span>
+                        <span>{task.meetingTitle || 'Saved meeting'}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="mm-btn mm-btn-secondary mm-btn-sm"
+                      disabled={actionDisabled}
+                      onClick={() => handleOpenMeeting(task.meetingId)}
+                    >
+                      Open meeting
+                    </button>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      </section>
+    )
+  }
 
   const renderNewMeeting = () => (
     <section className="mm-form-wrap" aria-labelledby="mm-new-heading">
@@ -1993,6 +2415,9 @@ export default function Workspace({ app }) {
                   onClick={() => navigate(tab.id)}
                 >
                   <span>{tab.label}</span>
+                  {tab.id === 'dashboard' && dashReminders.length > 0 && (
+                    <span className="mm-nav-count mm-tabular">{dashReminders.length}</span>
+                  )}
                   {tab.id === 'history' && history.length > 0 && (
                     <span className="mm-nav-count mm-tabular">{history.length}</span>
                   )}
@@ -2112,6 +2537,7 @@ export default function Workspace({ app }) {
       >
         {view === 'home' && renderHome()}
         {view === 'new' && renderNewMeeting()}
+        {view === 'dashboard' && renderDashboard()}
         {view === 'history' && renderHistory()}
         {view === 'results' && renderResults()}
       </main>
