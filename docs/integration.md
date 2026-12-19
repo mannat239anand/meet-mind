@@ -41,3 +41,11 @@ The approximate initial Base model and runtime download is 107 MB. Large runtime
 Ollama analysis is integrated through a local server endpoint for testing. The default model is Qwen3 4B. The interface offers explicit Ollama and local-rules modes, model readiness, supporting task quotes and reanalysis of saved transcripts. Named owner guesses without evidence are removed from tasks and guarded in summaries. Decision-only statements should not create duplicate tasks.
 
 Lint, build, 165 Node tests and five browser tests passed. Five live-model fictional evaluations passed. A production-browser run with real Whisper and Ollama verified saving, reloading and PDF export. See [local Ollama setup and validation](ollama.md). Hosted AWS analysis remains deferred.
+
+## Response recovery and transcript preservation
+
+The integration now treats individual model-output faults as review issues. Valid results survive invalid quotes, source IDs, owners, dates, descriptions and collection fields. Exact transcript matching can repair source references, while ambiguous or paraphrased evidence stays unverified. Unverified task candidates require human confirmation before inclusion in scores, reminders, totals or PDF action items. Unverified decision and question suggestions remain separate from the main lists.
+
+Malformed or truncated model responses get one bounded retry. Total analysis failure retains a transcribed draft in browser memory for retry without retranscription or saving as an explicitly unanalysed meeting. Failed replacement and reanalysis preserve existing results. Retained drafts survive closing an unrelated meeting and can be explicitly discarded. Browser refresh or closure can still lose unsaved drafts.
+
+Verification passed with 185 Node tests, eight browser tests, five live-model evaluations and the real Whisper/Ollama browser workflow through save, reload and PDF download. No merge or deployment was performed.

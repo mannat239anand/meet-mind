@@ -1,6 +1,5 @@
-import { calculateScore } from '../src/intelligence/scoring.js'
-import { findDeadline } from '../src/intelligence/dates.js'
-import { hasHedgedDeadline } from '../src/intelligence/rules.js'
+import { normalizeAnalysis, ModelResponseError } from './analysis-output.js'
+export { normalizeAnalysis } from './analysis-output.js'
 
 const object = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
 const string = { type: 'string' }
@@ -30,7 +29,6 @@ Each task, decision and question must cite existing segmentIds and an exact supp
 A task may reference several consecutive segments. Preserve Hindi and English meaning. Return empty arrays when no supported items exist.`
 
 function invalid(message) { throw Object.assign(new Error(message), { status: 422 }) }
-const normalized = s => String(s).normalize('NFKC').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase()
 const nonempty = (value, max = 2000) => typeof value === 'string' && value.trim() && value.length <= max
 
 export function validateMeeting(value) {
@@ -41,78 +39,14 @@ export function validateMeeting(value) {
   if (!Array.isArray(value.segments) || !value.segments.length || value.segments.length > 1200) invalid('Provide transcript segments.')
   const ids = new Set()
   const segments = value.segments.map(s => {
-    if (!s || !(typeof s.id === 'string' && nonempty(s.id, 100) || Number.isSafeInteger(s.id)) || ids.has(s.id) || !nonempty(s.text, 24000) || !Number.isFinite(s.start) || s.start < 0) invalid('Invalid transcript segment.')
-    ids.add(s.id)
+    if (!s || !(typeof s.id === 'string' && nonempty(s.id, 100) || Number.isSafeInteger(s.id)) || ids.has(String(s.id)) || !nonempty(s.text, 24000) || !Number.isFinite(s.start) || s.start < 0) invalid('Invalid transcript segment.')
+    ids.add(String(s.id))
     return { id: s.id, text: s.text.trim(), start: s.start, speaker: nonempty(s.speaker, 100) ? s.speaker.trim() : null }
   })
   const meeting = { title: value.title.trim(), date: value.date, participants: value.participants.map(s => s.trim()), segments }
   const promptBytes = Buffer.byteLength(JSON.stringify(meeting) + systemPrompt + JSON.stringify(analysisSchema), 'utf8')
   if (promptBytes > 24000) invalid('This recording exceeds the local model input budget. Shorten the recording before analysis.')
   return meeting
-}
-
-function requireShape(row, keys) {
-  if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).length !== keys.length || keys.some(k => !(k in row))) invalid('The model returned an invalid response structure. Try again.')
-}
-export function normalizeAnalysis(raw, meeting, model) {
-  requireShape(raw, ['summary', 'tasks', 'decisions', 'questions'])
-  if (!nonempty(raw.summary, 4000)) invalid('The model did not provide a valid summary.')
-  for (const key of ['tasks', 'decisions', 'questions']) if (!Array.isArray(raw[key]) || raw[key].length > 100) invalid('The model returned too many or invalid items.')
-  const byId = new Map(meeting.segments.map(s => [s.id, s]))
-  const source = row => {
-    if (!Array.isArray(row.segmentIds) || !row.segmentIds.length || new Set(row.segmentIds).size !== row.segmentIds.length || row.segmentIds.some(id => !byId.has(id)) || !nonempty(row.evidenceQuote, 12000)) invalid('The model returned an unsupported source reference.')
-    const selected = row.segmentIds.map(id => byId.get(id)).sort((a,b) => a.start - b.start)
-    if (!normalized(selected.map(s => s.text).join(' ')).includes(normalized(row.evidenceQuote))) invalid('The model returned a quote not found in the transcript.')
-    return { selected, quote: row.evidenceQuote.trim(), segmentId: selected[0].id, timestamp: selected[0].start }
-  }
-  let ownerGuessRemoved = false
-  const tasks = raw.tasks.map((row, i) => {
-    requireShape(row, ['description', 'owner', 'deadlinePhrase', 'segmentIds', 'evidenceQuote'])
-    if (!nonempty(row.description, 1000) || !(row.owner === null || nonempty(row.owner, 100)) || !(row.deadlinePhrase === null || nonempty(row.deadlinePhrase, 200))) invalid('The model returned invalid task fields.')
-    const e = source(row)
-    let owner = row.owner?.trim() || null
-    if (owner) {
-      const participant = meeting.participants.find(n => normalized(n) === normalized(owner))
-      const explicit = normalized(e.quote).includes(normalized(owner))
-      const knownSpeaker = participant && e.selected.some(s => normalized(s.speaker ?? '') === normalized(participant))
-      if (!explicit && !knownSpeaker || /^(i|we|they|team|unassigned|unknown)$/i.test(owner)) {
-        ownerGuessRemoved ||= !/^(i|we|they|team|unassigned|unknown)$/i.test(owner)
-        owner = null
-      }
-      else owner = participant ?? owner
-    }
-    let deadline = null
-    let deadlineNote = ''
-    let description = row.description.trim()
-    if (row.deadlinePhrase) {
-      if (!normalized(e.quote).includes(normalized(row.deadlinePhrase))) {
-        deadlineNote = 'The model deadline wording could not be verified. Check the supporting transcript and enter the date manually.'
-        // Do not retain the same unsupported date in the description or summary.
-        if (normalized(description).includes(normalized(row.deadlinePhrase))) description = e.quote
-      } else if (hasHedgedDeadline(e.quote)) {
-        deadlineNote = 'The stated deadline is uncertain. Check the supporting transcript before setting a date.'
-      } else {
-        deadline = findDeadline(row.deadlinePhrase, meeting.date)
-        if (!deadline) deadlineNote = 'The stated deadline could not be resolved to a calendar date. Enter it manually after checking the transcript.'
-      }
-    }
-    return { id: 'task-' + (i + 1), description, owner, deadline, ...(deadlineNote ? { deadlineNote } : {}), status: 'pending', review: 'unreviewed', segmentId: e.segmentId, timestamp: e.timestamp, evidenceQuote: e.quote }
-  })
-  const statements = rows => rows.map(row => {
-    requireShape(row, ['text', 'segmentIds', 'evidenceQuote'])
-    if (!nonempty(row.text, 2000)) invalid('The model returned an empty statement.')
-    const e = source(row)
-    return { text: row.text.trim(), segmentId: e.segmentId, timestamp: e.timestamp, evidenceQuote: e.quote }
-  })
-  const decisions = statements(raw.decisions)
-  const questions = statements(raw.questions)
-  const sourceText = normalized(meeting.segments.map(s => s.text + ' ' + (s.speaker ?? '')).join(' '))
-  const unsupportedSummaryName = meeting.participants.some(name => normalized(raw.summary).includes(normalized(name)) && !sourceText.includes(normalized(name)))
-  // A corrected task owner must not survive as an unsupported assignment in the summary.
-  const summary = ownerGuessRemoved || unsupportedSummaryName || tasks.some(t => t.deadlineNote)
-    ? [...decisions.map(d => d.text), ...tasks.map(t => (t.owner ? t.owner + ' — ' : '') + t.description + (t.owner ? '' : ' (owner not specified)') + (t.deadline ? '. Due ' + t.deadline : ''))].join('. ') || 'No confirmed tasks or decisions found.'
-    : raw.summary.trim()
-  return { summary: summary + (tasks.some(t => t.deadlineNote) ? '\n\nSome deadlines need review.' : ''), tasks, decisions, questions, accountabilityScore: calculateScore(tasks), analysisMode: 'ollama', analysisModel: model }
 }
 
 export function createOllama({ fetcher = fetch, model = 'qwen3:4b', timeout = 180000 } = {}) {
@@ -129,25 +63,41 @@ export function createOllama({ fetcher = fetch, model = 'qwen3:4b', timeout = 18
     },
     async analyze(value) {
       const meeting = validateMeeting(value)
-      let response
-      try {
-        response = await fetcher(endpoint + '/api/chat', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model, stream: false, think: false, format: analysisSchema, keep_alive: '5m',
-            options: { temperature: 0, num_ctx: 32768, num_predict: 3500 },
-            messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: 'Analyze the meeting below. Fill the schema with actual meeting content. JSON schema\n' + JSON.stringify(analysisSchema) + '\nMeeting data\n' + JSON.stringify(meeting) }],
-          }), signal: AbortSignal.timeout(timeout),
-        })
-      } catch (e) {
-        throw Object.assign(new Error(e.name === 'TimeoutError' ? 'Ollama timed out. Try a shorter recording.' : 'Cannot reach Ollama. Start it with ollama serve and try again.'), { status: 503 })
+      const expires = Date.now() + timeout
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let response
+        try {
+          response = await fetcher(endpoint + '/api/chat', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model, stream: false, think: false, format: analysisSchema, keep_alive: '5m',
+              options: { temperature: 0, num_ctx: 32768, num_predict: attempt ? 5000 : 3500 },
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: 'Analyze the meeting below. Fill the schema with actual meeting content. JSON schema\n' + JSON.stringify(analysisSchema) + '\nMeeting data\n' + JSON.stringify(meeting) + (attempt ? '\nThe previous response was unreadable or incomplete. Return one complete JSON object using the schema. Do not include commentary.' : '') },
+              ],
+            }),
+            signal: AbortSignal.timeout(Math.max(1, expires - Date.now())),
+          })
+        } catch (e) {
+          throw Object.assign(new Error(e.name === 'TimeoutError' || e.name === 'AbortError' ? 'Ollama timed out. Your transcript is retained so you can retry analysis.' : 'Cannot reach Ollama. Start it with ollama serve and retry analysis. Your transcript is retained.'), { status: 503 })
+        }
+        if (!response.ok) throw Object.assign(new Error(response.status === 404 ? 'The local model is missing. Run ollama pull ' + model : 'Ollama could not analyze this recording. Check the local model and retry analysis.'), { status: 503 })
+        try {
+          let body
+          try { body = await response.json() } catch { throw new ModelResponseError('Ollama returned an unreadable response.') }
+          if (body?.done !== true || body.done_reason === 'length') throw new ModelResponseError('Model output was incomplete.')
+          let content = body.message?.content
+          if (typeof content !== 'string' || content.length > 128000) throw new ModelResponseError('Ollama returned an invalid response.')
+          content = content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')
+          let raw
+          try { raw = JSON.parse(content) } catch { throw new ModelResponseError('Ollama returned invalid JSON.') }
+          return normalizeAnalysis(raw, meeting, model)
+        } catch (e) {
+          if (!(e instanceof ModelResponseError)) throw e
+          if (attempt || Date.now() >= expires) throw new ModelResponseError('Ollama returned unreadable or incomplete analysis after a retry. Your transcript is retained so you can save it or retry analysis.')
+        }
       }
-      if (!response.ok) throw Object.assign(new Error(response.status === 404 ? 'The local model is missing. Run ollama pull ' + model : 'Ollama could not analyze this recording. Check the local model and retry.'), { status: 503 })
-      const body = await response.json()
-      if (body.done !== true || body.done_reason === 'length') invalid('Model output was incomplete. Try a shorter recording.')
-      let raw
-      try { raw = JSON.parse(body.message.content) } catch { invalid('The model returned invalid JSON. Try again.') }
-      return normalizeAnalysis(raw, meeting, model)
     },
   }
 }
@@ -179,7 +129,13 @@ export function ollamaPlugin(options = {}) {
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { return send(400, { error: 'Invalid JSON request.' }) }
       if (active) return send(429, { error: 'Another meeting is being analyzed. Please wait.' })
       active = true
-      try { send(200, { analysis: await provider.analyze(input) }) } finally { active = false }
+      try {
+        const analysis = await provider.analyze(input)
+        // Older open tabs cannot display or persist evidence-review metadata.
+        // Keep their results safe until the user can save and refresh.
+        if (input.reviewProtocol !== 1) analysis.tasks = analysis.tasks.filter(t => t.evidenceStatus !== 'unverified')
+        send(200, { analysis })
+      } finally { active = false }
     } catch (e) { send(e.status ?? 500, { error: e.status ? e.message : 'Local analysis failed. Please retry.' }) }
   }
   return {

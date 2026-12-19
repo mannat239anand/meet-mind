@@ -107,7 +107,7 @@ test('Ollama mode displays structured results, evidence and persistent provider 
   let requests = 0
   await page.route('**/api/analysis', async route => {
     const payload = route.request().postDataJSON()
-    expect(Object.keys(payload).sort()).toEqual(['date', 'participants', 'segments', 'title'])
+    expect(Object.keys(payload).sort()).toEqual(['date', 'participants', 'reviewProtocol', 'segments', 'title'])
     expect(JSON.stringify(payload)).not.toContain('audio/wav')
     requests++
     await route.fulfill({ json: { analysis: {
@@ -146,4 +146,74 @@ test('Ollama mode displays structured results, evidence and persistent provider 
   await expect(page.getByText('Analysis method — Ollama · test:4b')).toBeVisible()
   await expect(page.getByPlaceholder('Unassigned')).toHaveValue('Zoya')
   await expect(page.getByText('Deadline needs review.', { exact: false })).toBeVisible()
+})
+
+async function prepareFailureCase(page, title) {
+  await page.goto(server.resolvedUrls.local[0])
+  await page.locator('nav').getByRole('button', { name: 'New Meeting' }).click()
+  await page.getByPlaceholder('Weekly product sync').fill(title)
+  await page.getByPlaceholder('Separate names with commas or new lines').fill('Zoya')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'fictional.wav', mimeType: 'audio/wav',
+    buffer: Buffer.from(JSON.stringify([{ text: 'Zoya will draft the notes.', timestamp: [0, 4] }])),
+  })
+}
+test('analysis failures retain the transcript and retry works after the input file is removed', async ({ page }) => {
+  let calls = 0
+  await page.route('**/api/analysis', async route => {
+    calls++
+    if (calls === 1) return route.fulfill({ status: 503, json: { error: 'Ollama unavailable' } })
+    await route.fulfill({ json: { analysis: {
+      summary: 'Zoya will draft the notes.', tasks: [], decisions: [], questions: [],
+      analysisMode: 'ollama', analysisModel: 'test:4b', analysisState: 'complete',
+    } } })
+  })
+  await prepareFailureCase(page, 'Recovery workflow')
+  await page.getByRole('button', { name: 'Process meeting', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Transcript retained' })).toBeVisible()
+  await page.getByText('View retained transcript', { exact: true }).click()
+  await expect(page.getByText('Zoya will draft the notes.', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await page.getByRole('button', { name: 'Retry analysis', exact: true }).click()
+  await expect(page.locator('#mm-results-heading')).toHaveText('Recovery workflow')
+  expect(await page.evaluate(() => window.__testTranscriptions)).toBe(1)
+  await expect(page.getByRole('heading', { name: 'Transcript retained' })).toHaveCount(0)
+})
+test('a retained transcript can be saved and reopened when analysis remains unavailable', async ({ page }) => {
+  await page.route('**/api/analysis', route => route.fulfill({ status: 503, json: { error: 'Ollama unavailable' } }))
+  await prepareFailureCase(page, 'Transcript recovery')
+  await page.getByRole('button', { name: 'Process meeting', exact: true }).click()
+  await page.getByRole('button', { name: 'Open transcript to save', exact: true }).click()
+  await expect(page.locator('#mm-results-heading')).toHaveText('Transcript recovery')
+  await expect(page.getByText('Analysis has not completed.', { exact: false })).toBeVisible()
+  await expect(page.getByText('No unanswered questions found.', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Meeting saved', { exact: true }).first().waitFor()
+  await page.reload()
+  await page.locator('nav').getByRole('button', { name: 'History' }).click()
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.getByText('Analysis has not completed.', { exact: false })).toBeVisible()
+})
+test('unverified task suggestions require confirmation before dashboard inclusion', async ({ page }) => {
+  await page.route('**/api/analysis', route => route.fulfill({ json: { analysis: {
+    summary: 'A suggestion needs review.',
+    tasks: [{ id: 'candidate', description: 'Draft the notes', owner: null, deadline: null, review: 'unreviewed', status: 'pending', segmentId: null, timestamp: null, evidenceStatus: 'unverified', sourceNote: 'Verify this suggestion before confirming it.' }],
+    decisions: [], questions: [], accountabilityScore: null, analysisMode: 'ollama', analysisModel: 'test:4b',
+    analysisState: 'partial', analysisWarnings: ['Source evidence needs review.'],
+    analysisSuggestions: [{ kind: 'decision', text: 'An unsupported decision', reason: 'Its quote could not be verified.' }],
+  } } }))
+  await prepareFailureCase(page, 'Candidate review')
+  await page.getByRole('button', { name: 'Process meeting', exact: true }).click()
+  await expect(page.locator('#mm-results-heading')).toHaveText('Candidate review')
+  await expect(page.getByText('Verify this suggestion before confirming it.', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Meeting saved', { exact: true }).first().waitFor()
+  await page.locator('nav').getByRole('button', { name: 'Dashboard' }).click()
+  await expect(page.getByText('Draft the notes', { exact: true })).toHaveCount(0)
+  await page.locator('nav').getByRole('button', { name: /^Results/ }).click()
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Meeting saved', { exact: true }).first().waitFor()
+  await page.locator('nav').getByRole('button', { name: 'Dashboard' }).click()
+  await expect(page.getByText('Draft the notes', { exact: true })).toBeVisible()
 })

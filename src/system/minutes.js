@@ -1,3 +1,4 @@
+import { isIncludedTask } from './review.js'
 import pdfMake from 'pdfmake/build/pdfmake.js'
 import fonts from 'pdfmake/build/vfs_fonts.js'
 
@@ -23,6 +24,7 @@ function rich(value) {
 }
 
 function time(seconds) {
+  if (!Number.isFinite(seconds)) return '—'
   const s = Math.floor(seconds)
   return [Math.floor(s / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':')
 }
@@ -96,7 +98,7 @@ function taskTable(tasks) {
 
 export async function renderMinutes(m, { includeTranscript = false } = {}) {
   if (indic.test(JSON.stringify(m))) await addHindiFont()
-  const tasks = m.tasks.filter((t) => t.review !== 'rejected')
+  const tasks = m.tasks.filter(isIncludedTask)
   const score =
     m.accountabilityScore == null ? 'Unscored' : m.accountabilityScore + '% accountability'
   const content = [
@@ -118,12 +120,14 @@ export async function renderMinutes(m, { includeTranscript = false } = {}) {
     },
     section('Summary'),
     { text: rich(m.summary || 'No summary recorded') },
+    ...(m.analysisState === 'failed' ? [{ text: 'Analysis is unavailable. Empty lists do not establish that the meeting had no tasks, decisions or open questions.', color: muted }] : []),
+    ...(m.analysisWarnings?.length ? [{ text: 'Some analysis items need review. Unverified task suggestions are omitted until confirmed. Unverified decision and question suggestions are not included.', color: muted }] : []),
     section('Decisions'),
     notes(m.decisions),
     section('Action items'),
     taskTable(tasks),
     section('Open questions'),
-    notes(m.questions, 'No unanswered questions found'),
+    notes(m.questions, m.analysisState === 'failed' ? 'Analysis unavailable' : m.analysisState === 'partial' ? 'No verified open questions extracted. Review the transcript.' : 'No unanswered questions found'),
   ]
   if (includeTranscript) {
     content.push(

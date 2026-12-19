@@ -1,3 +1,4 @@
+import { isIncludedTask } from '../system/review.js'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import './workspace.css'
 
@@ -294,8 +295,12 @@ function TaskRow({
         </div>
       </div>
 
+      {task.sourceNote && <p className="mm-rejected-note" role="status">
+        {task.review === 'confirmed' ? 'Confirmed by a reviewer. The original model evidence remains unverified.' : task.sourceNote}
+      </p>}
+
       {task.evidenceQuote && <details className="mm-hint">
-        <summary>Supporting transcript</summary>
+        <summary>{task.evidenceStatus === 'unverified' ? 'Cited transcript for review' : 'Supporting transcript'}</summary>
         <blockquote>{task.evidenceQuote}</blockquote>
       </details>}
 
@@ -987,7 +992,7 @@ export default function Workspace({ app }) {
   )
   const visibleTasks = useMemo(() => {
     if (taskReviewFilter === 'rejected') return tasks.filter((t) => t.review === 'rejected')
-    if (taskReviewFilter === 'active') return tasks.filter((t) => t.review !== 'rejected')
+    if (taskReviewFilter === 'active') return tasks.filter(isIncludedTask)
     return tasks
   }, [tasks, taskReviewFilter])
 
@@ -2108,6 +2113,19 @@ export default function Workspace({ app }) {
 
               <p className="mm-hint">Analysis method — {meeting.analysisMode === 'ollama' ? `Ollama · ${meeting.analysisModel || 'local model'}` : 'Local rules · limited accuracy'}</p>
           <p>{meeting.summary ? meeting.summary : 'No summary was provided for this meeting.'}</p>
+          {meeting.analysisState === 'failed' && <p role="status" className="mm-rejected-note">Analysis has not completed. Empty lists do not mean there were no tasks, decisions or open questions.</p>}
+          {meeting.analysisWarnings?.length > 0 && <details className="mm-hint">
+            <summary>Analysis review notices ({meeting.analysisWarnings.length})</summary>
+            <ul>{meeting.analysisWarnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
+          </details>}
+          {meeting.analysisSuggestions?.length > 0 && <details className="mm-hint">
+            <summary>Unverified decision and question suggestions ({meeting.analysisSuggestions.length})</summary>
+            {meeting.analysisSuggestions.map((item, i) => <div key={i}>
+              <strong>{item.kind === 'decision' ? 'Decision suggestion' : 'Question suggestion'}</strong>
+              <p>{item.text}</p><p>{item.reason}</p>
+              {item.evidenceQuote && <blockquote>{item.evidenceQuote}</blockquote>}
+            </div>)}
+          </details>}
         </div>
 
         <div className="mm-results-layout">
@@ -2133,7 +2151,7 @@ export default function Workspace({ app }) {
                       aria-pressed={taskReviewFilter === 'active'}
                       onClick={() => setTaskReviewFilter('active')}
                     >
-                      Active ({tasks.length - rejectedTaskCount})
+                      Active ({tasks.filter(isIncludedTask).length})
                     </button>
                     <button
                       type="button"
@@ -2353,7 +2371,7 @@ export default function Workspace({ app }) {
               </div>
 
               {questions.length === 0 ? (
-                <p className="mm-muted-note">No unanswered questions found.</p>
+                <p className="mm-muted-note">{meeting.analysisState === 'failed' ? 'Analysis unavailable. Retry to extract open questions.' : meeting.analysisState === 'partial' ? 'No verified open questions extracted. Review the transcript.' : 'No unanswered questions found.'}</p>
               ) : (
                 <div className="mm-evidence-list">
                   {questions.map((item, index) => {
@@ -2548,6 +2566,26 @@ export default function Workspace({ app }) {
           </div>
         </div>
       </header>
+
+      {safeApp.analysisDraft?.error && <section className="mm-card mm-form" aria-labelledby="mm-retained-transcript">
+        <h2 id="mm-retained-transcript">Transcript retained</h2>
+        <p><strong>{safeApp.analysisDraft.meeting.title}</strong> — {safeApp.analysisDraft.meeting.date}</p>
+        <p>Transcription succeeded, but analysis did not complete. Retry without recording or transcribing again, or open the transcript to save it.</p>
+        <p className="mm-hint">{safeApp.analysisDraft.error}</p>
+        <details><summary>View retained transcript</summary><p>{safeApp.analysisDraft.meeting.transcript}</p></details>
+        <div className="mm-form-actions">
+          <button type="button" className="mm-btn mm-btn-primary" disabled={actionDisabled}
+            onClick={() => runAction('Could not retry analysis', () => safeApp.retryAnalysis(), { openResultsOnResolve: true })}>Retry analysis</button>
+          <button type="button" className="mm-btn mm-btn-secondary" disabled={actionDisabled}
+            onClick={() => runAction('Could not open transcript', () => safeApp.openTranscriptDraft(), { openResultsOnResolve: true })}>Open transcript to save</button>
+          <button type="button" className="mm-btn mm-btn-ghost" disabled={actionDisabled}
+            onClick={() => {
+              if (window.confirm('Discard the retained transcript draft? Save or open it first if you need to keep the text.')) {
+                runAction('Could not discard transcript', () => safeApp.discardAnalysisDraft())
+              }
+            }}>Discard retained transcript</button>
+        </div>
+      </section>}
 
       {(statusMessage || isBusy || notice || isOnline !== null || isShellCached) && (
         <div className="mm-status-region">

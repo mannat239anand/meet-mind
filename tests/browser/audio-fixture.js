@@ -11,6 +11,7 @@ export async function prepareModel(_model, progress) {
   return getModelStatus()
 }
 export async function transcribeAudio(blob) {
+  globalThis.__testTranscriptions = (globalThis.__testTranscriptions || 0) + 1
   const chunks = JSON.parse(await blob.text())
   return { ...buildSegments(chunks, 30), duration: 30, language: 'en' }
 }

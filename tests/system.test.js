@@ -357,3 +357,118 @@ test('deadline review notes survive saving and clear only after a manual date ed
   assert.equal(reloaded.tasks[0].deadline, '2026-12-21')
   assert.equal(reloaded.tasks[0].deadlineNote, undefined)
 })
+
+test('failed analysis retains normalized transcript and retry does not transcribe again', async () => {
+  let transcriptions = 0
+  let fail = true
+  const controller = createWorkspace({
+    ...dependencies,
+    transcribeAudio: async () => { transcriptions++; return transcript },
+    analyzeMeeting: () => { if (fail) throw new Error('Invalid model output'); return report },
+  })
+  await controller.initialize()
+  const blob = new Blob(['fictional'])
+  await assert.rejects(controller.getSnapshot().process(blob, details), /Invalid model/)
+  const pending = controller.getSnapshot().analysisDraft
+  assert.equal(pending.meeting.transcript, transcript.transcript)
+  assert.equal(pending.error, 'Invalid model output')
+  assert.ok(!('audio' in pending.meeting))
+  assert.equal(controller.getSnapshot().meeting, null)
+  fail = false
+  await controller.getSnapshot().retryAnalysis()
+  assert.equal(transcriptions, 1)
+  assert.equal(controller.getSnapshot().audio, blob)
+  assert.equal(controller.getSnapshot().meeting.id, pending.meeting.id)
+  assert.equal(controller.getSnapshot().analysisDraft, null)
+})
+test('a failed model call can be saved as an explicitly unanalysed transcript', async () => {
+  const controller = createWorkspace({
+    ...dependencies,
+    analyzeMeeting: () => { throw new Error('Ollama unavailable') },
+  })
+  await controller.initialize()
+  await assert.rejects(controller.getSnapshot().process(new Blob(['fictional']), { ...details, analysisMode: 'ollama' }))
+  controller.getSnapshot().openTranscriptDraft()
+  assert.equal(controller.getSnapshot().meeting.analysisState, 'failed')
+  assert.equal(controller.getSnapshot().meeting.transcript, transcript.transcript)
+  await controller.getSnapshot().save()
+  const [saved] = await listMeetings()
+  assert.equal(saved.analysisState, 'failed')
+  assert.equal(saved.transcript, transcript.transcript)
+  assert.deepEqual(saved.tasks, [])
+  assert.ok(saved.analysisWarnings.length)
+  assert.ok(!('audio' in saved))
+})
+test('failed replacement retains its draft when an unrelated open meeting closes', async () => {
+  let fail = false
+  const controller = createWorkspace({
+    ...dependencies,
+    analyzeMeeting: () => { if (fail) throw new Error('Bad response'); return report },
+  })
+  await controller.initialize()
+  await controller.getSnapshot().process(new Blob(['one']), details)
+  await controller.getSnapshot().save()
+  const previous = controller.getSnapshot().meeting
+  fail = true
+  await assert.rejects(controller.getSnapshot().process(new Blob(['two']), { ...details, title: 'Second' }))
+  assert.equal(controller.getSnapshot().meeting, previous)
+  const pending = controller.getSnapshot().analysisDraft
+  await controller.getSnapshot().open(previous.id)
+  assert.equal(controller.getSnapshot().analysisDraft, pending)
+  controller.getSnapshot().clear()
+  assert.equal(controller.getSnapshot().analysisDraft, pending)
+  controller.getSnapshot().discardAnalysisDraft()
+  assert.equal(controller.getSnapshot().analysisDraft, null)
+  await assert.rejects(controller.getSnapshot().retryAnalysis(), /no transcribed draft/)
+})
+test('unverified task candidates survive saving but stay out of scores and dashboard until confirmed', async () => {
+  const candidate = { ...report.tasks[0], id: 'candidate', owner: 'Ada', deadline: '2026-12-18', evidenceStatus: 'unverified', sourceNote: 'Verify this suggestion.', timestamp: null, segmentId: null }
+  const m = meetingRecord({
+    ...sample, analysisState: 'partial',
+    analysisWarnings: ['One source needs review.'],
+    analysisSuggestions: [{ kind: 'decision', text: 'Unverified decision', reason: 'No quote' }],
+    tasks: [...sample.tasks, candidate],
+  })
+  const edited = editTask(m, 'candidate', { owner: 'Ada' }, dependencies.calculateScore)
+  assert.equal(edited.accountabilityScore, 50)
+  assert.equal(dashboard([edited], '2026-12-19').tasks.length, 1)
+  await saveMeeting(edited)
+  const [saved] = await listMeetings()
+  assert.equal(saved.tasks[1].evidenceStatus, 'unverified')
+  assert.equal(saved.tasks[1].timestamp, null)
+  assert.equal(saved.analysisSuggestions.length, 1)
+  const confirmed = editTask(saved, 'candidate', { review: 'confirmed' }, dependencies.calculateScore)
+  assert.equal(dashboard([confirmed], '2026-12-19').tasks.length, 2)
+})
+test('PDF minutes omit unverified candidates until explicit confirmation', async () => {
+  const original = pdfMake.createPdf
+  const documents = []
+  pdfMake.createPdf = (...args) => { documents.push(args[0]); return original.apply(pdfMake, args) }
+  try {
+    const row = { ...sample, tasks: [{ ...sample.tasks[0], description: 'Unverified candidate marker', evidenceStatus: 'unverified' }] }
+    await saveMeeting(row)
+    assert.ok(!JSON.stringify(documents.at(-1)).includes('Unverified candidate marker'))
+    await saveMeeting({ ...row, tasks: [{ ...row.tasks[0], review: 'confirmed' }] })
+    assert.ok(JSON.stringify(documents.at(-1)).includes('Unverified candidate marker'))
+  } finally { pdfMake.createPdf = original }
+})
+
+test('retrying a retained draft cannot overwrite edits in another open meeting', async () => {
+  let fail = false
+  const controller = createWorkspace({
+    ...dependencies,
+    analyzeMeeting: () => { if (fail) throw new Error('Bad response'); return report },
+  })
+  await controller.initialize()
+  await controller.getSnapshot().process(new Blob(['first']), details)
+  await controller.getSnapshot().save()
+  const id = controller.getSnapshot().meeting.id
+  fail = true
+  await assert.rejects(controller.getSnapshot().process(new Blob(['second']), { ...details, title: 'Second' }))
+  controller.getSnapshot().editTask('t1', { owner: 'Ada' })
+  fail = false
+  await assert.rejects(controller.getSnapshot().retryAnalysis(), /Save or close/)
+  assert.equal(controller.getSnapshot().meeting.id, id)
+  assert.equal(controller.getSnapshot().meeting.tasks[0].owner, 'Ada')
+  assert.ok(controller.getSnapshot().analysisDraft)
+})

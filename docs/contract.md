@@ -84,3 +84,9 @@ The New Meeting form passes analysisMode as ollama or local in the details argum
 app.reanalyze('ollama') regenerates analysis from the open transcript. It preserves the current meeting and audio on failure, and marks successful results unsaved. The interface confirms replacement of existing suggested items first.
 
 Meeting records include analysisMode, analysisModel and optional evidenceQuote fields on extracted items. Older records default to local rules. The optional evidenceQuote is shown for task review and retained when saving. The analysis API validates exact quotes and maps source IDs and timestamps from the input. It does not accept model-supplied status, timestamps or calendar dates.
+
+## Response recovery
+
+Analysis can include analysisState (complete, partial or failed), analysisWarnings and analysisSuggestions. The latter holds unverified decision and question candidates separately from the main arrays. Each task can include evidenceStatus and sourceNote. Unverified task candidates require explicit review confirmed before contributing to scores, reminders, dashboard totals or PDF action items. Human confirmation preserves the original evidence status. Older records without these fields retain their existing behaviour.
+
+The controller retains a transcribed draft in memory when model analysis fails. app.analysisDraft exposes its normalized meeting fields and error, never a raw audio field. app.retryAnalysis retries only analysis. app.openTranscriptDraft opens it as explicitly unanalysed so text can be saved. app.discardAnalysisDraft discards it. The internal Blob remains in memory only. A failed replacement or reanalysis preserves existing results and edits. Opening or closing an unrelated saved meeting does not silently erase the retained draft.

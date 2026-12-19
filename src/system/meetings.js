@@ -1,3 +1,4 @@
+import { isIncludedTask } from './review.js'
 // Keep calendar dates local. Converting midnight to UTC can shift an Indian deadline.
 export function localDay(date = new Date()) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
@@ -21,7 +22,7 @@ function id(value) {
 const seconds = (value) => (Number.isFinite(value) && value >= 0 ? value : 0)
 const evidence = (row) => ({
   segmentId: row.segmentId == null ? null : id(row.segmentId),
-  timestamp: seconds(row.timestamp),
+  timestamp: row.timestamp === null ? null : seconds(row.timestamp),
   ...(text(row.evidenceQuote) ? { evidenceQuote: text(row.evidenceQuote) } : {}),
 })
 
@@ -35,6 +36,8 @@ function taskFields(value) {
     ...(text(value.deadlineNote) ? { deadlineNote: text(value.deadlineNote) } : {}),
     status: value.status === 'done' ? 'done' : 'pending',
     review: ['confirmed', 'rejected'].includes(value.review) ? value.review : 'unreviewed',
+    ...(value.evidenceStatus === 'verified' || value.evidenceStatus === 'unverified' ? { evidenceStatus: value.evidenceStatus } : {}),
+    ...(text(value.sourceNote) ? { sourceNote: text(value.sourceNote) } : {}),
   }
 }
 
@@ -56,6 +59,12 @@ export function meetingRecord(m) {
     summary: text(m.summary),
     analysisMode: m.analysisMode === 'ollama' ? 'ollama' : 'local',
     analysisModel: text(m.analysisModel) || null,
+    ...(['complete', 'partial', 'failed'].includes(m.analysisState) ? { analysisState: m.analysisState } : {}),
+    ...(Array.isArray(m.analysisWarnings) ? { analysisWarnings: m.analysisWarnings.filter(v => typeof v === 'string').slice(0, 100).map(v => v.slice(0, 1000)) } : {}),
+    ...(Array.isArray(m.analysisSuggestions) ? { analysisSuggestions: m.analysisSuggestions.filter(v => v && ['decision', 'question'].includes(v.kind) && text(v.text)).slice(0, 200).map(v => ({
+      kind: v.kind, text: text(v.text).slice(0, 2000), reason: text(v.reason).slice(0, 1000),
+      ...(text(v.evidenceQuote) ? { evidenceQuote: text(v.evidenceQuote).slice(0, 12000) } : {}),
+    })) } : {}),
     segments: (m.segments ?? []).map((s) => ({
       id: id(s.id),
       start: seconds(s.start),
@@ -94,7 +103,7 @@ export function editTask(meeting, taskId, patch, calculateScore) {
     summary: meeting.tasks.some(t => t.deadlineNote) && !tasks.some(t => t.deadlineNote)
       ? meeting.summary.replace(/\n\nSome deadlines need review\.$/, '')
       : meeting.summary,
-    accountabilityScore: calculateScore(tasks.filter((t) => t.review !== 'rejected')),
+    accountabilityScore: calculateScore(tasks.filter(isIncludedTask)),
   }
 }
 
@@ -109,7 +118,7 @@ export function filterMeetings(history, { query = '', from = '', to = '' } = {})
 export function dashboard(history, today = localDay()) {
   const tasks = history.flatMap((m) =>
     m.tasks
-      .filter((t) => t.review !== 'rejected')
+      .filter(isIncludedTask)
       .map((t) => ({
         ...t,
         meetingId: m.id,

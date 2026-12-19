@@ -31,6 +31,7 @@ export function createWorkspace({
 }) {
   let snapshot
   let recorder
+  let draft
   const listeners = new Set()
   function publish(changes) {
     snapshot = { ...snapshot, ...changes }
@@ -67,6 +68,17 @@ export function createWorkspace({
     return m
   }
   const closed = { meeting: null, audio: null, dirty: false }
+  function retainDraft(meeting, audio, mode, error = '') {
+    draft = { meeting, audio, mode, error }
+    publish({ analysisDraft: { meeting, error } })
+  }
+  async function finishAnalysis(input, audio, mode) {
+    const analysis = await analyzeMeeting(input, { mode })
+    const meeting = meetingRecord({ ...input, ...analysis })
+    draft = null
+    publish({ meeting, audio, dirty: true, analysisDraft: null, message: meeting.analysisState === 'partial' ? 'Analysis ready with review notices. Check flagged items before saving.' : 'Review the results before saving.' })
+    return meeting
+  }
   const actions = {
     checkModel: () =>
       run(async () => {
@@ -145,15 +157,51 @@ export function createWorkspace({
         publish({ message: 'Analyzing meeting…' })
         const mode = details.analysisMode === 'ollama' ? 'ollama' : 'local'
         publish({ message: mode === 'ollama' ? 'Ollama is generating meeting minutes locally…' : 'Analyzing with local rules…' })
-        const analysis = await analyzeMeeting(input, { mode })
-        const meeting = meetingRecord({ ...input, ...analysis })
-        publish({ meeting, audio: blob, dirty: true, message: 'Review the results before saving.' })
-        return meeting
+        retainDraft(input, blob, mode)
+        try {
+          return await finishAnalysis(input, blob, mode)
+        } catch (err) {
+          retainDraft(input, blob, mode, friendlyError(err))
+          throw err
+        }
       }),
+    retryAnalysis: () =>
+      run(async () => {
+        if (!draft) throw new Error('There is no transcribed draft to retry.')
+        const pending = draft
+        if (snapshot.dirty && snapshot.meeting && snapshot.meeting.id !== pending.meeting.id) throw new Error('Save or close the current meeting before retrying the retained transcript.')
+        publish({ message: 'Retrying analysis using the retained transcript…' })
+        try {
+          return await finishAnalysis(pending.meeting, pending.audio, pending.mode)
+        } catch (err) {
+          retainDraft(pending.meeting, pending.audio, pending.mode, friendlyError(err))
+          throw err
+        }
+      }),
+    discardAnalysisDraft() {
+      requireIdle()
+      draft = null
+      publish({ analysisDraft: null, message: 'Retained transcript discarded.' })
+    },
+    openTranscriptDraft() {
+      requireIdle()
+      if (!draft) throw new Error('There is no transcribed draft to open.')
+      if (snapshot.dirty && snapshot.meeting) throw new Error('Save or close the current meeting before opening the retained transcript.')
+      const pending = draft
+      const meeting = meetingRecord({
+        ...pending.meeting, analysisMode: pending.mode === 'ollama' ? 'ollama' : 'local',
+        analysisState: 'failed',
+        summary: 'Analysis is unavailable. The transcript is retained for review and can be saved or reanalysed.',
+        analysisWarnings: [pending.error || 'Analysis has not completed.'],
+      })
+      draft = null
+      publish({ meeting, audio: pending.audio, dirty: true, analysisDraft: null, message: 'Transcript opened. Save it or retry analysis.' })
+      return meeting
+    },
     reanalyze: (mode = 'ollama') =>
       run(async () => {
         const existing = current()
-        const input = meetingRecord({ ...existing, summary: '', tasks: [], decisions: [], questions: [] })
+        const input = meetingRecord({ ...existing, summary: '', tasks: [], decisions: [], questions: [], analysisState: 'complete', analysisWarnings: [], analysisSuggestions: [] })
         publish({ message: 'Ollama is generating meeting minutes locally…' })
         const analysis = await analyzeMeeting(input, { mode })
         const meeting = meetingRecord({ ...input, ...analysis })
@@ -228,12 +276,15 @@ export function createWorkspace({
         if (confirmation !== 'DELETE ALL')
           throw new Error('Confirm deletion of all meetings first.')
         await clearMeetings()
-        publish({ ...closed, history: [], message: 'All local meetings and PDFs deleted.' })
+        draft = null
+        publish({ ...closed, analysisDraft: null, history: [], message: 'All local meetings and PDFs deleted.' })
       }),
     clear() {
       if (snapshot.busy) return
       const finish = recorder?.cancel()
-      publish({ ...closed, message: 'Ready for a meeting.' })
+      const keepDraft = draft && snapshot.meeting && draft.meeting.id !== snapshot.meeting.id
+      if (!keepDraft) draft = null
+      publish({ ...closed, ...(!keepDraft ? { analysisDraft: null } : {}), message: 'Ready for a meeting.' })
       return finish
     },
     search: (filters) => filterMeetings(snapshot.history, filters),
@@ -270,6 +321,7 @@ export function createWorkspace({
   snapshot = {
     ...actions,
     ...closed,
+    analysisDraft: null,
     history: [],
     busy: false,
     recording: false,
