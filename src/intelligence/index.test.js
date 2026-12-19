@@ -228,3 +228,35 @@ test('speaker ownership applies only to the first-person clause', () => {
   assert.equal(r.tasks.length, 1)
   assert.equal(r.tasks[0].owner, 'Priya')
 })
+test('a request to a named participant becomes a task; other questions stay questions', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19', // a Saturday
+    participants: ['Riya', 'Ravi'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: 'Riya, can you send the report by Friday?' },
+      { id: 2, start: 4, end: 7, text: 'Can you update the slides?' },
+      { id: 3, start: 8, end: 11, text: 'Can Ravi finish the presentation?' },
+      { id: 4, start: 12, end: 15, text: 'Riya, can you hear me?' },
+    ],
+  })
+  assert.equal(r.tasks.length, 1)
+  assert.equal(r.tasks[0].owner, 'Riya')
+  assert.equal(r.tasks[0].deadline, '2026-12-25')
+  assert.equal(r.tasks[0].segmentId, 1)
+  assert.equal(r.tasks[0].description, 'Riya, can you send the report by Friday?')
+  assert.deepEqual(r.questions.map((q) => q.segmentId), [2, 3, 4])
+})
+
+test('requests work on unpunctuated lowercase transcripts', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Riya', 'Ravi'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: 'riya can you send the report tomorrow' },
+      { id: 2, start: 4, end: 7, text: 'ravi please book the venue' },
+    ],
+  })
+  assert.deepEqual(r.tasks.map((t) => t.owner), ['Riya', 'Ravi'])
+  assert.deepEqual(r.tasks.map((t) => t.deadline), ['2026-12-20', null])
+  assert.equal(r.accountabilityScore, 75)
+})

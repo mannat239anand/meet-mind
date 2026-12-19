@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isQuestion, isCommitment, findOwner, isDecision, isNegated, commitmentClauses, isFirstPerson, resolveOwner } from './rules.js'
+import { isQuestion, isCommitment, findOwner, isDecision, isNegated, commitmentClauses, isFirstPerson, resolveOwner, addressedRequestOwner } from './rules.js'
 
 test('detects a question mark', () => {
   assert.equal(isQuestion('Who owns the venue?'), true)
@@ -207,4 +207,33 @@ test('third-person and "we" clauses ignore the speaker', () => {
   assert.equal(resolveOwner('Asha will send the notes.', ['Ravi', 'Asha'], 'Ravi'), 'Asha')
   assert.equal(resolveOwner('Someone will send the notes.', ['Ravi', 'Asha'], 'Ravi'), null)
   assert.equal(resolveOwner("We'll send the notes.", ['Ravi'], 'Ravi'), null)
+})
+test('a named participant asked to do something owns the task', () => {
+  const people = ['Riya', 'Ravi']
+  for (const s of [
+    'Riya, can you send the report?',
+    'riya can you send the report',
+    'Okay Riya, could you please send the report by Friday.',
+    'Riya, please send the report.',
+    'Riya, you need to send the report.',
+  ]) {
+    assert.equal(addressedRequestOwner(s, people), 'Riya', s)
+  }
+  assert.equal(addressedRequestOwner('Ravi Kumar, can you send it?', ['Ravi', 'Ravi Kumar']), 'Ravi Kumar')
+})
+
+test('requests without a named addressee, or not real tasks, give null', () => {
+  const people = ['Riya', 'Ravi']
+  for (const s of [
+    'Can you send the report?',
+    'Can Riya send the report?',
+    'Riya will send the report.',
+    'Riya, can you hear me?',
+    'Riya, please do not send the report.',
+    'Riya, can you send it if you have time?',
+    'Riyaz, can you send it?',
+    'Riya, thanks for the report.',
+  ]) {
+    assert.equal(addressedRequestOwner(s, people), null, s)
+  }
 })

@@ -165,3 +165,27 @@ export function resolveOwner(clause, participants, speaker) {
   if (isFirstPerson(clause)) return participantForSpeaker(speaker, participants)
   return findOwner(clause, participants)
 }
+const REQUEST =
+  /^(?:(?:can|could|will|would)\s+you(?:\s+please)?|please|you\s+(?:need\s+to|have\s+to|must|should))\s+(\S.*)$/i
+const NOT_A_TASK = /^(?:please\s+)?(?:hear|see|understand|repeat|explain|clarify)\b/i
+
+// If the sentence asks a named participant to do something
+// ("Riya, can you send the report?", "Riya, please send it."),
+// returns that participant's name. Otherwise null. Never guesses.
+export function addressedRequestOwner(text, participants) {
+  const t = normalize(text).trim().replace(FILLER, '')
+  const names = (Array.isArray(participants) ? participants : [])
+    .map((n) => normalize(n).trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+
+  for (const name of names) {
+    const m = new RegExp(`^${escapeRegExp(name)}\\b[\\s,]*(.*)$`, 'is').exec(t)
+    if (!m) continue
+    const request = REQUEST.exec(m[1])
+    if (!request) continue
+    if (NOT_A_TASK.test(request[1]) || isNegated(m[1]) || isConditional(m[1])) continue
+    return name
+  }
+  return null
+}
