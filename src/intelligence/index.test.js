@@ -137,3 +137,52 @@ test('the second half of a split negated sentence is not a false commitment', ()
   })
   assert.equal(r.tasks.length, 0)
 })
+test('malformed input never throws and always returns the full shape', () => {
+  const inputs = [
+    null,
+    undefined,
+    {},
+    { segments: 'oops' },
+    { segments: [null, undefined, { id: 1 }, { id: 2, start: 0, text: 42 }] },
+    { segments: [{ id: 1, start: 0, end: 1, text: 'Ravi will send it.' }], participants: 'Ravi', date: 'nope' },
+  ]
+  for (const input of inputs) {
+    const r = analyzeMeeting(input)
+    assert.equal(typeof r.summary, 'string')
+    assert.ok(Array.isArray(r.tasks))
+    assert.ok(Array.isArray(r.decisions))
+    assert.ok(Array.isArray(r.questions))
+    assert.ok(r.accountabilityScore === null || Number.isInteger(r.accountabilityScore))
+  }
+})
+
+test('a realistic meeting with no punctuation and a split sentence', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19', // a Saturday
+    participants: ['Ravi', 'Priya', 'Asha'],
+    segments: [
+      { id: 1, start: 0, end: 4, text: 'okay so lets start with the launch' },
+      { id: 2, start: 4, end: 8, text: 'we decided to launch on Monday' },
+      { id: 3, start: 10, end: 14, text: 'Ravi will send the notes by Friday' },
+      { id: 4, start: 15, end: 18, text: 'who is booking the venue' },
+      { id: 5, start: 20, end: 21, text: 'Priya will' },
+      { id: 6, start: 21.5, end: 25, text: 'check the budget tomorrow' },
+      { id: 7, start: 30, end: 34, text: 'someone needs to update the slides' },
+      { id: 8, start: 35, end: 38, text: 'maybe we should hire another designer' },
+      { id: 9, start: 39, end: 42, text: 'Asha will not attend the workshop' },
+    ],
+  })
+
+  assert.deepEqual(r.decisions, [
+    { text: 'we decided to launch on Monday', segmentId: 2, timestamp: 4 },
+  ])
+  assert.deepEqual(r.questions, [
+    { text: 'who is booking the venue', segmentId: 4, timestamp: 15 },
+  ])
+  assert.deepEqual(r.tasks.map((t) => t.owner), ['Ravi', 'Priya', null])
+  assert.deepEqual(r.tasks.map((t) => t.deadline), ['2026-12-25', '2026-12-20', null])
+  assert.deepEqual(r.tasks.map((t) => t.segmentId), [3, 5, 7])
+  assert.deepEqual(r.tasks.map((t) => t.timestamp), [10, 20, 30])
+  assert.equal(r.accountabilityScore, 67)
+  assert.ok(r.summary.startsWith('we decided to launch on Monday'))
+})
