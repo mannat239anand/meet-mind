@@ -32,6 +32,7 @@ function taskFields(value) {
     description,
     owner: text(value.owner) || null,
     deadline: day(value.deadline),
+    ...(text(value.deadlineNote) ? { deadlineNote: text(value.deadlineNote) } : {}),
     status: value.status === 'done' ? 'done' : 'pending',
     review: ['confirmed', 'rejected'].includes(value.review) ? value.review : 'unreviewed',
   }
@@ -81,12 +82,18 @@ export function meetingRecord(m) {
 
 export function editTask(meeting, taskId, patch, calculateScore) {
   if (!meeting.tasks.some((t) => t.id === taskId)) throw new Error('Task not found.')
-  const tasks = meeting.tasks.map((t) =>
-    t.id === taskId ? { ...t, ...taskFields({ ...t, ...patch }) } : t,
-  )
+  const tasks = meeting.tasks.map((t) => {
+    if (t.id !== taskId) return t
+    const updated = { ...t, ...taskFields({ ...t, ...patch }) }
+    if (Object.hasOwn(patch, 'deadline')) delete updated.deadlineNote
+    return updated
+  })
   return {
     ...meeting,
     tasks,
+    summary: meeting.tasks.some(t => t.deadlineNote) && !tasks.some(t => t.deadlineNote)
+      ? meeting.summary.replace(/\n\nSome deadlines need review\.$/, '')
+      : meeting.summary,
     accountabilityScore: calculateScore(tasks.filter((t) => t.review !== 'rejected')),
   }
 }

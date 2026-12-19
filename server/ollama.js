@@ -82,11 +82,21 @@ export function normalizeAnalysis(raw, meeting, model) {
       else owner = participant ?? owner
     }
     let deadline = null
+    let deadlineNote = ''
+    let description = row.description.trim()
     if (row.deadlinePhrase) {
-      if (!normalized(e.quote).includes(normalized(row.deadlinePhrase))) invalid('The proposed deadline is absent from its supporting quote.')
-      if (!hasHedgedDeadline(e.quote)) deadline = findDeadline(row.deadlinePhrase, meeting.date)
+      if (!normalized(e.quote).includes(normalized(row.deadlinePhrase))) {
+        deadlineNote = 'The model deadline wording could not be verified. Check the supporting transcript and enter the date manually.'
+        // Do not retain the same unsupported date in the description or summary.
+        if (normalized(description).includes(normalized(row.deadlinePhrase))) description = e.quote
+      } else if (hasHedgedDeadline(e.quote)) {
+        deadlineNote = 'The stated deadline is uncertain. Check the supporting transcript before setting a date.'
+      } else {
+        deadline = findDeadline(row.deadlinePhrase, meeting.date)
+        if (!deadline) deadlineNote = 'The stated deadline could not be resolved to a calendar date. Enter it manually after checking the transcript.'
+      }
     }
-    return { id: 'task-' + (i + 1), description: row.description.trim(), owner, deadline, status: 'pending', review: 'unreviewed', segmentId: e.segmentId, timestamp: e.timestamp, evidenceQuote: e.quote }
+    return { id: 'task-' + (i + 1), description, owner, deadline, ...(deadlineNote ? { deadlineNote } : {}), status: 'pending', review: 'unreviewed', segmentId: e.segmentId, timestamp: e.timestamp, evidenceQuote: e.quote }
   })
   const statements = rows => rows.map(row => {
     requireShape(row, ['text', 'segmentIds', 'evidenceQuote'])
@@ -99,10 +109,10 @@ export function normalizeAnalysis(raw, meeting, model) {
   const sourceText = normalized(meeting.segments.map(s => s.text + ' ' + (s.speaker ?? '')).join(' '))
   const unsupportedSummaryName = meeting.participants.some(name => normalized(raw.summary).includes(normalized(name)) && !sourceText.includes(normalized(name)))
   // A corrected task owner must not survive as an unsupported assignment in the summary.
-  const summary = ownerGuessRemoved || unsupportedSummaryName
+  const summary = ownerGuessRemoved || unsupportedSummaryName || tasks.some(t => t.deadlineNote)
     ? [...decisions.map(d => d.text), ...tasks.map(t => (t.owner ? t.owner + ' — ' : '') + t.description + (t.owner ? '' : ' (owner not specified)') + (t.deadline ? '. Due ' + t.deadline : ''))].join('. ') || 'No confirmed tasks or decisions found.'
     : raw.summary.trim()
-  return { summary, tasks, decisions, questions, accountabilityScore: calculateScore(tasks), analysisMode: 'ollama', analysisModel: model }
+  return { summary: summary + (tasks.some(t => t.deadlineNote) ? '\n\nSome deadlines need review.' : ''), tasks, decisions, questions, accountabilityScore: calculateScore(tasks), analysisMode: 'ollama', analysisModel: model }
 }
 
 export function createOllama({ fetcher = fetch, model = 'qwen3:4b', timeout = 180000 } = {}) {

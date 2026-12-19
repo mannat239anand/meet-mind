@@ -65,3 +65,9 @@ On the integration branch, lint and the production build passed, along with 165 
 A separate production-browser check processed synthetic English speech with real Whisper and real Ollama, produced one assigned task and one decision, saved the meeting, reopened it after reload and downloaded its PDF. The saved provider label and task owner were retained.
 
 The provided Rahul/Neha transcript was also checked privately, without adding its full text or recording to the repository. It produced two assigned tasks and kept Rahul's deadline unspecified while applying next Monday to Neha's task. These checks establish performance on the evaluated inputs and do not guarantee correctness for all meetings. Physical microphone quality, natural Hindi/Hinglish accuracy and long meetings still require evaluation.
+
+## Deadline review
+
+An unsupported, ambiguous or unresolvable model deadline leaves that task's date blank and adds a deadline review note. This field-level uncertainty does not reject the entire meeting. Supporting quotes and source IDs still require valid evidence. Summaries are rebuilt from validated items when a proposed deadline is removed, with a visible reminder to review dates.
+
+The note is saved with the task and clears when the reviewer explicitly edits its deadline. Once all flagged dates are reviewed, the summary reminder clears too. Regression checks cover the original failure, unsupported calendar-date reformats, saved notes and manual corrections. After this change, lint, build, 168 Node tests and five browser tests passed.

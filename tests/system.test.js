@@ -340,3 +340,20 @@ test('Ollama reanalysis preserves the recording and previous results on failure'
   assert.equal(controller.getSnapshot().audio, blob)
   assert.deepEqual(modes, ['ollama', 'ollama', 'ollama'])
 })
+
+test('deadline review notes survive saving and clear only after a manual date edit', async () => {
+  const note = 'Check the supporting transcript and enter the date manually.'
+  const flagged = { ...sample, summary: 'A fictional summary.\n\nSome deadlines need review.', tasks: [{ ...sample.tasks[0], deadline: null, deadlineNote: note }] }
+  await saveMeeting(flagged)
+  let [saved] = await listMeetings()
+  assert.equal(saved.tasks[0].deadlineNote, note)
+  const ownerEdit = editTask(saved, 't1', { owner: 'Ada' }, dependencies.calculateScore)
+  assert.equal(ownerEdit.tasks[0].deadlineNote, note)
+  const corrected = editTask(ownerEdit, 't1', { deadline: '2026-12-21' }, dependencies.calculateScore)
+  assert.equal(corrected.tasks[0].deadlineNote, undefined)
+  assert.equal(corrected.summary, 'A fictional summary.')
+  await saveMeeting(corrected)
+  const [reloaded] = await listMeetings()
+  assert.equal(reloaded.tasks[0].deadline, '2026-12-21')
+  assert.equal(reloaded.tasks[0].deadlineNote, undefined)
+})

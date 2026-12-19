@@ -331,6 +331,7 @@ function TaskRow({
             disabled={disabled}
             onChange={handleDeadlineChange}
           />
+          {task.deadlineNote && <p className="mm-rejected-note" role="status">Deadline needs review. {task.deadlineNote}</p>}
         </div>
 
         <div className="mm-task-field">

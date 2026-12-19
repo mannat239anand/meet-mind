@@ -112,7 +112,7 @@ test('Ollama mode displays structured results, evidence and persistent provider 
     requests++
     await route.fulfill({ json: { analysis: {
       summary: 'Zoya will proofread the notes.',
-      tasks: [{ id: 'task-1', description: 'Proofread the notes', owner: 'Zoya', deadline: null, status: 'pending', segmentId: 1, timestamp: 0, evidenceQuote: "I'll proofread the notes." }],
+      tasks: [{ id: 'task-1', description: 'Proofread the notes', owner: 'Zoya', deadline: null, deadlineNote: 'Check the supporting transcript and enter the date manually.', status: 'pending', segmentId: 1, timestamp: 0, evidenceQuote: "I'll proofread the notes." }],
       decisions: [], questions: [], accountabilityScore: 50, analysisMode: 'ollama', analysisModel: 'test:4b',
     } } })
   })
@@ -129,11 +129,15 @@ test('Ollama mode displays structured results, evidence and persistent provider 
   await expect(page.locator('#mm-results-heading')).toHaveText('LLM workflow')
   await expect(page.getByPlaceholder('Unassigned')).toHaveValue('Zoya')
   await expect(page.getByText('Analysis method — Ollama · test:4b')).toBeVisible()
+  await expect(page.getByText('Deadline needs review.', { exact: false })).toBeVisible()
+  await page.locator('.mm-task-card input[type=date]').fill('2026-12-23')
+  await expect(page.getByText('Deadline needs review.', { exact: false })).toHaveCount(0)
   await page.getByText('Supporting transcript', { exact: true }).click()
   await expect(page.locator('blockquote')).toHaveText("I'll proofread the notes.")
   page.on('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Reanalyse with Ollama' }).click()
   await expect.poll(() => requests).toBe(2)
+  await expect(page.getByText('Deadline needs review.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByText('Meeting saved', { exact: true }).first().waitFor()
   await page.reload()
@@ -141,4 +145,5 @@ test('Ollama mode displays structured results, evidence and persistent provider 
   await page.getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.getByText('Analysis method — Ollama · test:4b')).toBeVisible()
   await expect(page.getByPlaceholder('Unassigned')).toHaveValue('Zoya')
+  await expect(page.getByText('Deadline needs review.', { exact: false })).toBeVisible()
 })

@@ -31,11 +31,10 @@ test('Ollama validation resolves dates from the meeting and preserves ownership 
   assert.equal(row.analysisMode, 'ollama')
   assert.equal(row.analysisModel, 'test-model')
 })
-test('Ollama rejects unsupported quotes, dates, owners and source IDs', () => {
+test('Ollama rejects unsupported quotes and invalid source structures', () => {
   for (const mutate of [
     r => { r.tasks[0].evidenceQuote = 'Invented evidence' },
     r => { r.tasks[0].segmentIds = [99] },
-    r => { r.tasks[0].deadlinePhrase = 'Friday' },
     r => { r.summary = '' },
     r => { r.questions = null },
   ]) {
@@ -108,4 +107,28 @@ test('unsupported and first-person owner guesses become unassigned', () => {
     assert.equal(normalized.tasks[0].owner, null)
     if (owner === 'Invented Person') assert.match(normalized.summary, /owner not specified/)
   }
+})
+
+test('an unsupported model deadline leaves a reviewable task instead of rejecting the meeting', () => {
+  const raw = result()
+  raw.tasks[0].deadlinePhrase = '2099-01-01'
+  raw.tasks[0].description = 'Collect details by 2099-01-01'
+  raw.summary = 'Rahul must collect details by 2099-01-01.'
+  const row = normalizeAnalysis(raw, meeting, 'test')
+  assert.equal(row.tasks.length, 2)
+  assert.equal(row.tasks[0].owner, 'Rahul')
+  assert.equal(row.tasks[0].deadline, null)
+  assert.match(row.tasks[0].deadlineNote, /could not be verified/)
+  assert.equal(row.tasks[1].deadline, '2026-12-21')
+  assert.doesNotMatch(row.tasks[0].description, /2099/)
+  assert.doesNotMatch(row.summary, /2099/)
+  assert.match(row.summary, /deadlines need review/)
+})
+test('a rephrased calendar date cannot silently replace the spoken deadline', () => {
+  const raw = result()
+  raw.tasks[1].deadlinePhrase = '2026-12-21'
+  const row = normalizeAnalysis(raw, meeting, 'test')
+  assert.equal(row.tasks[1].deadline, null)
+  assert.match(row.tasks[1].deadlineNote, /verify|verified/)
+  assert.equal(row.tasks[1].evidenceQuote, meeting.segments[2].text)
 })
