@@ -41,12 +41,29 @@ export function isConditional(text) {
 // Clauses are split at ; but however although though whereas, at ", and",
 // and at ", not", so negation or doubt in one clause cannot reject another.
 const CLAUSE_BREAK =
-  /\s*;\s*|\s*,?\s+(?:but|however|although|though|whereas)\s+|\s*,\s+(?=not\b)|\s*,\s+and\s+|\s+and\s+(?=(?:[\p{L}]+(?:\s+[\p{L}]+)?\s+(?:will|must|needs? to|has to|is going to)\b|(?:i|we|he|she|they)'ll\b|please\b))/iu
+  /\s*;\s*|\s*,?\s+(?:but|however|although|though|whereas)\s+|\s*,\s+(?=not\b)/iu
+const ACTION_MARKER = /\b(?:will|must|needs? to|has to|have to|is going to|responsible for)\b|\b(?:i|we|he|she|they)'ll\b/i
+const STARTS_ACTION = /^(?:[\p{L}]+(?:\s+[\p{L}]+)?\s+(?:will|must|needs? to|has to|have to|is going to)\b|(?:i|we|he|she|they)'ll\b|please\b)/iu
 
 // Splits the ORIGINAL text, so every clause is exact transcript wording.
 export function splitClauses(text) {
   return String(text ?? '')
     .split(CLAUSE_BREAK)
+    .flatMap((part) => {
+      const clauses = []
+      let start = 0
+      for (const match of part.matchAll(/\s*,?\s+and\s+/giu)) {
+        const left = part.slice(start, match.index)
+        const right = part.slice(match.index + match[0].length)
+        const agreement = /\b(?:decided|agreed|confirmed|approved)\s+to\s+\S+/i.test(normalize(left))
+        if ((ACTION_MARKER.test(normalize(left)) || agreement) && STARTS_ACTION.test(normalize(right))) {
+          clauses.push(left)
+          start = match.index + match[0].length
+        }
+      }
+      clauses.push(part.slice(start))
+      return clauses
+    })
     .map((c) => c.trim())
     .filter(Boolean)
 }
@@ -151,6 +168,9 @@ export function isDecision(text) {
   const t = normalize(text).trim()
   if (!t) return false
   if (isQuestion(t) || isNegated(t) || isUncertain(t)) return false
+  // A hypothetical premise can contain agreement words without asserting it.
+  if (/^(?:(?:what|even)\s+)?(?:if|unless|suppose|supposing|imagine|assuming)\b/i.test(t) ||
+      /\b(?:would|might|could|may)\s+(?:have\s+)?(?:decide|agree|approve|confirm|decided|agreed|approved|confirmed)\b/i.test(t)) return false
   return /\b(we(\s+all)?|everyone|all|the team)\s+(have\s+)?(decided|agreed|approved|confirmed)\b|\b(it'?s|it is|that'?s|that is)\s+(decided|agreed|settled|final|approved)\b|\b(final\s+)?decision\s+is\b/i.test(t)
 }
 const FILLER = /^(?:(?:ok|okay|so|well|and|then|yes|yeah|sure|right|alright)\b[\s,]*)*/i
@@ -164,7 +184,7 @@ export function isFirstPerson(text) {
 // The participant whose name exactly matches the speaker label, or null.
 function participantForSpeaker(speaker, participants) {
   const s = normalize(speaker).trim().toLowerCase()
-  if (!s) return null
+  if (!s || /^(?:speaker|participant|unknown|guest)(?:\s*[-#:]?\s*\d+)?$/i.test(s)) return null
   const matches = (Array.isArray(participants) ? participants : [])
     .map((n) => normalize(n).trim())
     .filter((n) => n !== '' && n.toLowerCase() === s)
@@ -174,10 +194,11 @@ function participantForSpeaker(speaker, participants) {
 // First-person promises belong to the speaker (if they are a known participant).
 // Everything else uses the participant named in the clause. Never guess.
 export function resolveOwner(clause, participants, speaker) {
-  if (isFirstPerson(clause)) return participantForSpeaker(speaker, participants)
-  // Only a grammatical subject can own the action. Names after the
-  // action ("send it to Priya") are recipients.
+  // Remove an introductory phrase or agreement prefix before finding the subject.
   const c = normalize(clause).trim().replace(FILLER, '')
+    .replace(/^.*?\b(?:agreed|decided|confirmed|approved)\s+that\s+/i, '')
+    .replace(/^.*?,\s*/, '')
+  if (isFirstPerson(c)) return participantForSpeaker(speaker, participants)
   const subject = /^(.*?)(?=\s+(?:will|must|has to|have to|needs? to|is going to|is responsible for|should)\b|'ll\b)/i.exec(c)
   if (!subject) return null
   const names = (Array.isArray(participants) ? participants : [])
