@@ -1,0 +1,37 @@
+# Prototype integration
+
+The local integration/prototype branch combines the changed files from the following open PRs. No PR was merged and no AWS deployment was performed.
+
+| Source | Revision | Files integrated |
+| --- | --- | --- |
+| PR #1, Member 4, feature/aws-database | 7999b83290d0306b6dfa6f1fc63204500fd9b99d | Existing branch base, controller, storage, PDF, offline shell and checks |
+| PR #4, Member 1, feature/frontend | 82121b696fe20ea8aa70b9e1556ceea5e207a6cf | src/ui |
+| PR #5, Member 2, feature/audio-ai | 1356e4c2f6bb2d7a56e679715166ba331182d8ed | src/audio |
+| PR #3, Member 3, feature/nlp-engine | 9d04db718595f94fa4b062a7e61afb8e12267da8 | src/intelligence |
+
+## Prototype behaviour
+
+Record or upload audio, stop recording, transcribe locally, review the analysis, edit or confirm tasks, then save or export minutes. Previous meetings and PDFs belong to this browser profile and app origin. Live captions are deferred.
+
+Integration connects Base model preparation and readiness to the interface and controller. The unsaved navigation handler bypasses stale React state after a successful save or discard, so the confirmation closes and navigation completes. The application service worker preserves transformers-cache.
+
+## Verification
+
+The automated browser suite checks the real interface, controller, analysis and storage with explicitly synthetic transcription. It covers model control wiring, offline reload, speaker preservation, task review, Save/Discard/Cancel, fresh form inputs, opening the active meeting, and archived PDF download. Separate tests cover large offline exports and storage rollback.
+
+Verified locally on the integrated production build in Chrome.
+
+- Lint and production build passed.
+- 157 Node tests and four Playwright browser tests passed.
+- Actual Whisper Base preparation completed and reported model/runtime readiness.
+- A synthetic English audio file was transcribed online. After network access was disabled and the page reloaded, a different synthetic English file was transcribed successfully.
+- The real transcript was saved offline, reopened after reload, and downloaded as a PDF. Its extracted PDF text contained the new clip's decision and task.
+- Simulated microphone start, pause, resume, cancellation and stop passed. This does not verify the laptop's physical microphone or natural speech accuracy.
+
+The release build includes the real audio module. The synthetic audio module exists only in a disposable test build.
+
+## Remaining demo checks
+
+Repeat the production flow on the demo laptop after integration. Check actual microphone permission and capture, natural English and Hindi recordings, transcription accuracy, and a fresh offline recording after model preloading. Verify extracted owners and deadlines manually. Automatic speaker identification is unavailable and unknown owners remain unassigned. Rules can miss implicit tasks and decisions.
+
+The approximate initial Base model and runtime download is 107 MB. Large runtime and PDF chunks are expected in this local-processing prototype.

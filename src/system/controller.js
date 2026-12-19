@@ -24,6 +24,8 @@ function friendlyError(err) {
 export function createWorkspace({
   startRecording,
   transcribeAudio,
+  prepareModel,
+  getModelStatus,
   analyzeMeeting,
   calculateScore,
 }) {
@@ -66,6 +68,24 @@ export function createWorkspace({
   }
   const closed = { meeting: null, audio: null, dirty: false }
   const actions = {
+    checkModel: () =>
+      run(async () => {
+        const modelStatus = await getModelStatus('base')
+        publish({ modelStatus })
+        return modelStatus
+      }),
+    prepareOffline: () =>
+      run(async () => {
+        publish({ message: 'Preparing transcription for offline use…' })
+        const modelStatus = await prepareModel('base', (message) => publish({ message }))
+        publish({
+          modelStatus,
+          message: modelStatus.cached
+            ? 'Transcription model ready for offline use.'
+            : 'Offline preparation is incomplete. Reconnect and try again.',
+        })
+        return modelStatus
+      }),
     startRecording: () =>
       run(async () => {
         // A late caption from a cancelled session must never appear in a new one.
@@ -246,6 +266,7 @@ export function createWorkspace({
     dashboard: dashboard([]),
     online: globalThis.navigator?.onLine ?? true,
     shellCached: false,
+    modelStatus: null,
     message: 'Ready for a meeting.',
   }
   let loading
@@ -257,7 +278,9 @@ export function createWorkspace({
     },
     initialize() {
       // React StrictMode can mount twice. Read history once per workspace.
-      loading ??= actions.refresh().catch(() => {
+      loading ??= actions.refresh().then(async () => {
+        if (typeof getModelStatus === 'function') await actions.checkModel()
+      }).catch(() => {
         loading = undefined
       })
       return loading

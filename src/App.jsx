@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import Workspace from './ui/Workspace.jsx'
-import { startRecording, transcribeAudio } from './audio/index.js'
+import { startRecording, transcribeAudio, prepareModel, getModelStatus } from './audio/index.js'
 import { analyzeMeeting, calculateScore } from './intelligence/index.js'
 import { createWorkspace } from './system/controller.js'
 import { registerShell } from './system/offline.js'
@@ -8,6 +8,8 @@ import { registerShell } from './system/offline.js'
 const workspace = createWorkspace({
   startRecording,
   transcribeAudio,
+  prepareModel,
+  getModelStatus,
   analyzeMeeting,
   calculateScore,
 })

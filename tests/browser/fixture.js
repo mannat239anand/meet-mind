@@ -69,3 +69,7 @@ export function analyzeMeeting(meeting) {
     accountabilityScore: calculateScore(tasks),
   }
 }
+
+// Synthetic cache status for the archive-only test build.
+export async function getModelStatus() { return { cached: false } }
+export async function prepareModel() { return { cached: true } }

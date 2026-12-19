@@ -32,7 +32,7 @@ For microphone input, keep the controls returned by `await app.startRecording()`
 ## Member 2 · src/audio/index.js
 
 - `startRecording({ onPartialText } = {})` resolves to controls named `pause`, `resume`, `stop` and `cancel`. Calling `stop()` resolves to a Blob. Cancelling discards the recording. Release microphone tracks on stop, cancellation and failure.
-- Once recording has started, call `onPartialText?.(text)` with the entire current draft as it changes. The controller drops late updates after stop or cancellation. Never save draft text or treat it as the final transcript.
+- Live captions are deferred for the prototype. The optional onPartialText callback remains compatible with the controller but has no current interface requirement. Transcription runs after recording stops.
 - `transcribeAudio(blob, onProgress)` sends status text to the callback and resolves to an object with `transcript`, `duration`, `language` and `segments`.
 - Each segment has a unique numeric `id`, `start`, `end` and `text`. All recording times and durations use seconds. Zero is valid.
 
@@ -66,6 +66,7 @@ The original names above still work. Use these additions when the controller and
 | `app.archivedPDF(id)` | Resolve to the saved PDF Blob for a viewer. Revoke temporary viewer URLs on close. |
 | `app.exportPDF({ includeTranscript: true })` | Download current minutes with a transcript. Normal saves and exports leave it out of the PDF. The meeting record retains text and segments. |
 | `app.clearAll(confirmation)` | Clear this site's MeetMind meetings and archived PDFs only after the user types DELETE ALL. |
+| `app.prepareOffline()`, `app.checkModel()`, `app.modelStatus` | Prepare the default Base model and runtime, refresh readiness, and read the status. Ready means modelStatus.cached is true. Errors release busy state and preserve the open meeting. |
 | `app.online`, `app.shellCached` | Browser network indicator and production shell registration state. Neither confirms speech model availability. |
 
 Member 2 should return final segments with stable numeric IDs. A speaker label can go in the optional segment field `speaker`. The app calls transcribeAudio once a Blob is ready. Runtime speech models need their own explicit caching policy.
@@ -73,3 +74,5 @@ Member 2 should return final segments with stable numeric IDs. A speaker label c
 Member 3 should return the complete analysis for each new recording. The controller sends only normalized meeting fields to analysis and strips extra audio fields. The controller supplies only non-rejected tasks to that function. Use one unambiguous source segment per linked decision.
 
 Member 4 owns the production service worker. The build script writes dist/sw.js from the static asset list. It ignores arbitrary runtime requests, private audio and archived PDFs. No API keys are required.
+
+The integrated App supplies Member 2's prepareModel and getModelStatus to the controller. Model preparation is separate from meeting processing and does not require a recording. Preserve transformers-cache during shell updates.

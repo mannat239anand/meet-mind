@@ -287,3 +287,28 @@ test('a failed stop releases the workspace and clears provisional text', async (
   await app().process(new Blob(['fixture']), details)
   assert.equal(app().meeting.transcript, transcript.transcript)
 })
+
+test('offline preparation publishes readiness, preserves the meeting and recovers after failure', async () => {
+  let fail = true
+  const controller = createWorkspace({
+    ...dependencies,
+    getModelStatus: async () => ({ cached: false }),
+    prepareModel: async (_model, progress) => {
+      progress('Downloading model')
+      if (fail) throw new Error('Download interrupted')
+      return { cached: true }
+    },
+  })
+  await controller.initialize()
+  assert.equal(controller.getSnapshot().modelStatus.cached, false)
+  await controller.getSnapshot().process(new Blob(['fictional']), details)
+  const id = controller.getSnapshot().meeting.id
+  await assert.rejects(controller.getSnapshot().prepareOffline(), /Download interrupted/)
+  assert.equal(controller.getSnapshot().busy, false)
+  assert.equal(controller.getSnapshot().meeting.id, id)
+  fail = false
+  await controller.getSnapshot().prepareOffline()
+  assert.equal(controller.getSnapshot().modelStatus.cached, true)
+  assert.equal(controller.getSnapshot().meeting.id, id)
+  assert.equal(controller.getSnapshot().busy, false)
+})
