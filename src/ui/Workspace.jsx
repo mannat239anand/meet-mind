@@ -298,6 +298,11 @@ export default function Workspace({ app }) {
   const audio = safeApp.audio ?? null
   const history = Array.isArray(safeApp.history) ? safeApp.history : []
   const isBusy = Boolean(safeApp.busy)
+  const controllerRecording = Boolean(safeApp.recording)
+  const hasLiveTextProp = 'liveText' in safeApp
+  const liveText = typeof safeApp.liveText === 'string' ? safeApp.liveText : ''
+  const isOnline = typeof safeApp.online === 'boolean' ? safeApp.online : null
+  const isShellCached = Boolean(safeApp.shellCached)
   const statusMessage = typeof safeApp.message === 'string' ? safeApp.message : ''
 
   const [view, setView] = useState(() => (meeting ? 'results' : 'home'))
@@ -338,7 +343,19 @@ export default function Workspace({ app }) {
   const formDisabled = isBusy || localBusy
   const parsedParticipants = useMemo(() => parseParticipants(participantsText), [participantsText])
   const activeAudioBlob = audioSourceMode === 'mic' ? recordedBlob : selectedFile
-  const isRecordingActive = recState === 'requesting' || recState === 'recording' || recState === 'paused' || recState === 'stopping'
+  const localRecordingActive =
+    recState === 'requesting' || recState === 'recording' || recState === 'paused' || recState === 'stopping'
+  const isRecordingActive = localRecordingActive || controllerRecording
+  const actionDisabled = formDisabled || isRecordingActive
+  const liveCaptionStatus = (() => {
+    if (recState === 'stopping' || (isBusy && isRecordingActive)) return 'Processing audio…'
+    if (recState === 'requesting') return 'Waiting for microphone…'
+    if (recState === 'paused') return 'Paused'
+    if (!hasLiveTextProp) return 'Live captions unavailable'
+    if (isRecordingActive && !liveText.trim()) return 'Waiting for speech…'
+    if (isRecordingActive) return 'Listening live'
+    return 'Idle'
+  })()
 
   // IDs for form labels
   const titleInputId = useId()
@@ -839,7 +856,7 @@ export default function Workspace({ app }) {
                   key={String(item.id)}
                   type="button"
                   className="mm-home-card"
-                  disabled={formDisabled}
+                  disabled={actionDisabled}
                   onClick={() => handleOpenMeeting(item.id)}
                 >
                   <p className="mm-home-card-title">{item.title || 'Untitled meeting'}</p>
@@ -1053,7 +1070,7 @@ export default function Workspace({ app }) {
                   </div>
                 )}
 
-                {recState === 'idle' || recState === 'error' ? (
+                {!isRecordingActive ? (
                   <div className="mm-rec-controls">
                     <button
                       type="button"
@@ -1077,6 +1094,7 @@ export default function Workspace({ app }) {
                         {recState === 'recording' && 'Recording'}
                         {recState === 'paused' && 'Paused'}
                         {recState === 'stopping' && 'Finalizing audio…'}
+                        {(recState === 'idle' || recState === 'error') && controllerRecording && 'Recording in progress'}
                       </span>
                       <span className="mm-rec-timer mm-tabular">{formatSeconds(recSeconds)}</span>
                     </div>
@@ -1103,7 +1121,7 @@ export default function Workspace({ app }) {
                       <button
                         type="button"
                         className="mm-btn mm-btn-primary"
-                        disabled={recState === 'requesting' || recState === 'stopping'}
+                        disabled={recState !== 'recording' && recState !== 'paused'}
                         onClick={handleStopRecording}
                       >
                         Stop &amp; use recording
@@ -1116,6 +1134,31 @@ export default function Workspace({ app }) {
                       >
                         Cancel
                       </button>
+                    </div>
+
+                    <div className="mm-live-panel" aria-live="polite" aria-label="Live transcription">
+                      <div className="mm-live-head">
+                        <strong>Live captions</strong>
+                        <span className="mm-badge mm-badge-neutral">{liveCaptionStatus}</span>
+                      </div>
+                      {!hasLiveTextProp ? (
+                        <p className="mm-live-caption mm-live-caption-empty">
+                          Live transcription is not available from this recorder module. Your audio will be transcribed after you stop recording.
+                        </p>
+                      ) : liveText.trim() ? (
+                        <p className="mm-live-caption">{liveText}</p>
+                      ) : (
+                        <p className="mm-live-caption mm-live-caption-empty">
+                          {recState === 'paused'
+                            ? 'Recording is paused. Resume speaking to update provisional captions.'
+                            : recState === 'stopping'
+                              ? 'Finalizing recording and clearing temporary captions…'
+                              : 'Waiting for provisional captions from the recorder…'}
+                        </p>
+                      )}
+                      <p className="mm-hint">
+                        Temporary draft captions only — replaced on each update and cleared when recording stops or is cancelled.
+                      </p>
                     </div>
                   </>
                 )}
@@ -1244,7 +1287,7 @@ export default function Workspace({ app }) {
                   <button
                     type="button"
                     className="mm-btn mm-btn-secondary mm-btn-sm"
-                    disabled={formDisabled}
+                    disabled={actionDisabled}
                     onClick={() => handleOpenMeeting(item.id)}
                   >
                     Open
@@ -1252,7 +1295,7 @@ export default function Workspace({ app }) {
                   <button
                     type="button"
                     className="mm-btn mm-btn-danger-outline mm-btn-sm"
-                    disabled={formDisabled}
+                    disabled={actionDisabled}
                     onClick={() =>
                       setDeleteTarget({
                         id: item.id,
@@ -1345,7 +1388,7 @@ export default function Workspace({ app }) {
               <button
                 type="button"
                 className="mm-btn mm-btn-primary mm-btn-sm"
-                disabled={formDisabled}
+                disabled={actionDisabled}
                 onClick={handleSaveMeeting}
               >
                 Save
@@ -1353,7 +1396,7 @@ export default function Workspace({ app }) {
               <button
                 type="button"
                 className="mm-btn mm-btn-secondary mm-btn-sm"
-                disabled={formDisabled}
+                disabled={actionDisabled}
                 onClick={handleExportPDF}
               >
                 Export PDF
@@ -1402,7 +1445,7 @@ export default function Workspace({ app }) {
                         key={key}
                         task={task}
                         participantListId={participantListId}
-                        disabled={formDisabled}
+                        disabled={actionDisabled}
                         segment={segment}
                         isSourceActive={isSourceActive}
                         hasAudio={hasAudio}
@@ -1663,17 +1706,55 @@ export default function Workspace({ app }) {
         </div>
       </header>
 
-      {(statusMessage || isBusy || notice) && (
+      {(statusMessage || isBusy || notice || isOnline !== null || isShellCached) && (
         <div className="mm-status-region">
-          {(statusMessage || isBusy) && (
-            <div
-              className={`mm-status-bar ${isBusy ? 'mm-status-bar-busy' : ''}`}
-              role="status"
-              aria-live="polite"
-            >
-              {isBusy && <span className="mm-spinner" aria-hidden="true" />}
-              <span>{statusMessage || (isBusy ? 'Working…' : '')}</span>
-            </div>
+          <div className="mm-status-row">
+            {(statusMessage || isBusy) && (
+              <div
+                className={`mm-status-bar ${isBusy ? 'mm-status-bar-busy' : ''}`}
+                role="status"
+                aria-live="polite"
+                style={{ flex: '1 1 260px' }}
+              >
+                {isBusy && <span className="mm-spinner" aria-hidden="true" />}
+                <span>{statusMessage || (isBusy ? 'Working…' : '')}</span>
+              </div>
+            )}
+
+            {(isOnline !== null || isShellCached) && (
+              <div className="mm-conn-group" aria-label="Connection and cache status">
+                {isOnline !== null && (
+                  <span
+                    className={`mm-conn-pill ${isOnline ? 'mm-conn-online' : 'mm-conn-offline'}`}
+                    title={
+                      isOnline
+                        ? 'Browser reports a network connection.'
+                        : 'Browser is offline. Local history remains readable; speech models require prior download.'
+                    }
+                  >
+                    <span className="mm-conn-dot" aria-hidden="true" />
+                    {isOnline ? 'Online' : 'Offline'}
+                  </span>
+                )}
+                {isShellCached && (
+                  <span
+                    className="mm-conn-pill mm-conn-cached"
+                    title="Application assets are cached for offline launch. Speech transcription models may not be cached."
+                  >
+                    App shell cached
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {isOnline === false && (
+            <p className="mm-cache-note">
+              Offline mode active. Saved meetings remain accessible locally
+              {isShellCached
+                ? '; app assets are cached, though speech transcription models still depend on separate local availability.'
+                : '; speech transcription models may be unavailable until downloaded.'}
+            </p>
           )}
 
           {notice && (
