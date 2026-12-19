@@ -161,12 +161,36 @@ function TaskRow({
   onSelectSource,
 }) {
   const uid = useId()
+  const descId = `${uid}-desc`
   const ownerId = `${uid}-owner`
   const deadlineId = `${uid}-deadline`
   const statusId = `${uid}-status`
 
+  const [descDraft, setDescDraft] = useState(null)
   const [ownerDraft, setOwnerDraft] = useState(null)
+  const [descError, setDescError] = useState('')
+  const displayedDesc = descDraft ?? task.description ?? ''
   const displayedOwner = ownerDraft ?? task.owner ?? ''
+
+  const reviewValue =
+    task.review === 'confirmed' || task.review === 'rejected' ? task.review : 'unreviewed'
+  const statusValue = task.status === 'done' ? 'done' : 'pending'
+
+  const commitDescription = () => {
+    if (descDraft === null) return
+    const trimmed = descDraft.trim()
+    if (!trimmed) {
+      setDescError('Task description cannot be empty.')
+      return
+    }
+    setDescError('')
+    const currentValue = task.description ?? ''
+    setDescDraft(null)
+    if (trimmed === currentValue.trim()) return
+    onEditTask(task.id, { description: trimmed }, () => {
+      setDescDraft(null)
+    })
+  }
 
   const commitOwner = () => {
     if (ownerDraft === null) return
@@ -191,11 +215,27 @@ function TaskRow({
 
   const handleStatusChange = (event) => {
     const nextStatus = event.target.value === 'done' ? 'done' : 'pending'
-    if (nextStatus === task.status) return
+    if (nextStatus === statusValue) return
     onEditTask(task.id, { status: nextStatus })
   }
 
-  const statusValue = task.status === 'done' ? 'done' : 'pending'
+  const handleReviewChange = (nextReview) => {
+    if (nextReview === reviewValue) return
+    onEditTask(task.id, { review: nextReview })
+  }
+
+  const reviewLabel =
+    reviewValue === 'confirmed'
+      ? 'Confirmed'
+      : reviewValue === 'rejected'
+        ? 'Rejected'
+        : 'Unreviewed'
+  const reviewBadgeClass =
+    reviewValue === 'confirmed'
+      ? 'mm-badge-review-confirmed'
+      : reviewValue === 'rejected'
+        ? 'mm-badge-review-rejected'
+        : 'mm-badge-review-unreviewed'
   const seekTime = resolveSeekTime(task, segment)
   const hasSourceRef = hasValidId(task.segmentId) || seekTime !== null
 
@@ -204,16 +244,53 @@ function TaskRow({
       className={[
         'mm-task-card',
         statusValue === 'done' ? 'mm-task-card-done' : '',
+        reviewValue === 'confirmed' ? 'mm-task-card-confirmed' : '',
+        reviewValue === 'rejected' ? 'mm-task-card-rejected' : '',
         isSourceActive ? 'mm-task-card-active' : '',
       ]
         .filter(Boolean)
         .join(' ')}
     >
       <div className="mm-task-top">
-        <p className="mm-task-desc">{task.description || 'Untitled task'}</p>
-        <span className={`mm-badge ${statusValue === 'done' ? 'mm-badge-done' : 'mm-badge-pending'}`}>
-          {statusValue === 'done' ? 'Done' : 'Pending'}
-        </span>
+        <div className="mm-task-desc-wrap">
+          <label htmlFor={descId} className="mm-sr-only">
+            Task description
+          </label>
+          <input
+            id={descId}
+            type="text"
+            className="mm-task-desc-input"
+            value={displayedDesc}
+            placeholder="Task description"
+            disabled={disabled}
+            onChange={(event) => {
+              setDescDraft(event.target.value)
+              if (descError) setDescError('')
+            }}
+            onBlur={commitDescription}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                event.currentTarget.blur()
+              } else if (event.key === 'Escape') {
+                setDescDraft(null)
+                setDescError('')
+                event.currentTarget.blur()
+              }
+            }}
+          />
+          {descError && (
+            <span className="mm-rejected-note" role="alert">
+              {descError}
+            </span>
+          )}
+        </div>
+        <div className="mm-task-badges">
+          <span className={`mm-badge ${reviewBadgeClass}`}>{reviewLabel}</span>
+          <span className={`mm-badge ${statusValue === 'done' ? 'mm-badge-done' : 'mm-badge-pending'}`}>
+            {statusValue === 'done' ? 'Done' : 'Pending'}
+          </span>
+        </div>
       </div>
 
       <div className="mm-task-fields">
@@ -251,7 +328,7 @@ function TaskRow({
         </div>
 
         <div className="mm-task-field">
-          <label htmlFor={statusId}>Status</label>
+          <label htmlFor={statusId}>Completion</label>
           <select
             id={statusId}
             className="mm-select"
@@ -264,6 +341,44 @@ function TaskRow({
           </select>
         </div>
       </div>
+
+      <div className="mm-task-review-bar" role="group" aria-label="Task review actions">
+        <span className="mm-task-review-label">Review:</span>
+        <button
+          type="button"
+          className="mm-task-review-btn mm-task-review-btn-confirm"
+          aria-pressed={reviewValue === 'confirmed'}
+          disabled={disabled}
+          onClick={() => handleReviewChange('confirmed')}
+        >
+          Confirm
+        </button>
+        <button
+          type="button"
+          className="mm-task-review-btn mm-task-review-btn-reject"
+          aria-pressed={reviewValue === 'rejected'}
+          disabled={disabled}
+          onClick={() => handleReviewChange('rejected')}
+        >
+          Reject
+        </button>
+        {reviewValue !== 'unreviewed' && (
+          <button
+            type="button"
+            className="mm-task-review-btn"
+            disabled={disabled}
+            onClick={() => handleReviewChange('unreviewed')}
+          >
+            {reviewValue === 'rejected' ? 'Restore for review' : 'Mark unreviewed'}
+          </button>
+        )}
+      </div>
+
+      {reviewValue === 'rejected' && (
+        <p className="mm-rejected-note">
+          Excluded from accountability score, reminders, and PDF minutes until restored.
+        </p>
+      )}
 
       <div className="mm-task-footer">
         {hasSourceRef ? (
@@ -296,7 +411,10 @@ export default function Workspace({ app }) {
   const safeApp = app ?? {}
   const meeting = safeApp.meeting ?? null
   const audio = safeApp.audio ?? null
-  const history = Array.isArray(safeApp.history) ? safeApp.history : []
+  const history = useMemo(
+    () => (Array.isArray(safeApp.history) ? safeApp.history : []),
+    [safeApp.history],
+  )
   const isBusy = Boolean(safeApp.busy)
   const controllerRecording = Boolean(safeApp.recording)
   const hasLiveTextProp = 'liveText' in safeApp
@@ -330,6 +448,9 @@ export default function Workspace({ app }) {
   const [activeSegmentId, setActiveSegmentId] = useState(null)
   const [sourceNote, setSourceNote] = useState('')
   const [transcriptMode, setTranscriptMode] = useState('segments') // 'segments' | 'raw'
+  const [taskReviewFilter, setTaskReviewFilter] = useState('all') // 'all' | 'active' | 'rejected'
+  const [linkingDecisionIndex, setLinkingDecisionIndex] = useState(null)
+  const [linkCandidateValue, setLinkCandidateValue] = useState('')
   const audioRef = useRef(null)
   const pendingSeekRef = useRef(null)
   const segmentRefs = useRef(new Map())
@@ -627,6 +748,15 @@ export default function Workspace({ app }) {
     })
   }
 
+  const handleLinkDecision = (index, previous) => {
+    runAction('Could not update decision link', () => safeApp.linkDecision(index, previous), {
+      onSuccess: () => {
+        setLinkingDecisionIndex(null)
+        setLinkCandidateValue('')
+      },
+    })
+  }
+
   const handleSaveMeeting = () => {
     runAction('Could not save meeting', () => safeApp.save(), {
       onSuccess: () => showSuccess('Meeting saved', 'Stored locally in your browser history.'),
@@ -764,9 +894,56 @@ export default function Workspace({ app }) {
   /* ---------- Derived Meeting Data ---------- */
 
   const meetingParticipants = useMemo(() => getParticipantNames(meeting), [meeting])
-  const tasks = meeting && Array.isArray(meeting.tasks) ? meeting.tasks : []
-  const decisions = meeting && Array.isArray(meeting.decisions) ? meeting.decisions : []
+  const tasks = useMemo(
+    () => (meeting && Array.isArray(meeting.tasks) ? meeting.tasks : []),
+    [meeting],
+  )
+  const decisions = useMemo(
+    () => (meeting && Array.isArray(meeting.decisions) ? meeting.decisions : []),
+    [meeting],
+  )
   const questions = meeting && Array.isArray(meeting.questions) ? meeting.questions : []
+  const rejectedTaskCount = useMemo(
+    () => tasks.filter((t) => t.review === 'rejected').length,
+    [tasks],
+  )
+  const visibleTasks = useMemo(() => {
+    if (taskReviewFilter === 'rejected') return tasks.filter((t) => t.review === 'rejected')
+    if (taskReviewFilter === 'active') return tasks.filter((t) => t.review !== 'rejected')
+    return tasks
+  }, [tasks, taskReviewFilter])
+
+  // Eligible earlier decisions for linking replacements (matches controller.js validation)
+  const earlierDecisions = useMemo(() => {
+    if (!meeting) return []
+    const items = []
+    for (const row of history) {
+      if (!row || row.id === meeting.id) continue
+      if (meeting.date && row.date && row.date > meeting.date) continue
+      if (!Array.isArray(row.decisions)) continue
+      for (const d of row.decisions) {
+        if (!d || d.segmentId == null) continue
+        items.push({
+          key: `${JSON.stringify(row.id)}::${JSON.stringify(d.segmentId)}`,
+          meetingId: row.id,
+          meetingTitle: row.title || 'Untitled meeting',
+          date: row.date || '',
+          segmentId: d.segmentId,
+          text: d.text || 'Untitled decision',
+        })
+      }
+    }
+    return items
+  }, [history, meeting])
+
+  const earlierDecisionLookup = useMemo(() => {
+    const map = new Map()
+    for (const item of earlierDecisions) {
+      map.set(item.key, item)
+    }
+    return map
+  }, [earlierDecisions])
+
   const scoreText = formatScore(meeting?.accountabilityScore)
   const scoreClamped = Number.isFinite(meeting?.accountabilityScore)
     ? Math.max(0, Math.min(100, Math.round(meeting.accountabilityScore)))
@@ -1427,13 +1604,44 @@ export default function Workspace({ app }) {
                   Tasks
                   <span className="mm-badge mm-badge-neutral mm-tabular">{tasks.length}</span>
                 </h2>
+                {tasks.length > 0 && (
+                  <div className="mm-segmented-toggle" role="group" aria-label="Filter tasks by review">
+                    <button
+                      type="button"
+                      aria-pressed={taskReviewFilter === 'all'}
+                      onClick={() => setTaskReviewFilter('all')}
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={taskReviewFilter === 'active'}
+                      onClick={() => setTaskReviewFilter('active')}
+                    >
+                      Active ({tasks.length - rejectedTaskCount})
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={taskReviewFilter === 'rejected'}
+                      onClick={() => setTaskReviewFilter('rejected')}
+                    >
+                      Rejected ({rejectedTaskCount})
+                    </button>
+                  </div>
+                )}
               </div>
 
               {tasks.length === 0 ? (
                 <p className="mm-muted-note">No tasks extracted from this meeting.</p>
+              ) : visibleTasks.length === 0 ? (
+                <p className="mm-muted-note">
+                  {taskReviewFilter === 'rejected'
+                    ? 'No rejected tasks in this meeting.'
+                    : 'All tasks in this meeting are currently rejected.'}
+                </p>
               ) : (
                 <div className="mm-task-list">
-                  {tasks.map((task, index) => {
+                  {visibleTasks.map((task, index) => {
                     const key = hasValidId(task.id) ? String(task.id) : `task-${index}`
                     const segment = hasValidId(task.segmentId)
                       ? segmentById.get(String(task.segmentId)) ?? null
@@ -1479,6 +1687,13 @@ export default function Workspace({ app }) {
                     const isActive =
                       hasValidId(item.segmentId) && activeSegmentId === String(item.segmentId)
                     const hasSourceRef = hasValidId(item.segmentId) || seekTime !== null
+                    const replacesRef = item.replaces ?? null
+                    const replacedMatch = replacesRef
+                      ? earlierDecisionLookup.get(
+                          `${JSON.stringify(replacesRef.meetingId)}::${JSON.stringify(replacesRef.segmentId)}`,
+                        ) ?? null
+                      : null
+                    const isLinking = linkingDecisionIndex === index
 
                     return (
                       <article
@@ -1486,18 +1701,125 @@ export default function Workspace({ app }) {
                         className={`mm-evidence-item ${isActive ? 'mm-evidence-item-active' : ''}`}
                       >
                         <p>{item.text || 'Untitled decision'}</p>
-                        {hasSourceRef && (
+
+                        {replacesRef && (
+                          <div className="mm-replaces-box">
+                            <strong>Replaces earlier decision</strong>
+                            {replacedMatch ? (
+                              <span>
+                                {replacedMatch.meetingTitle}
+                                {replacedMatch.date ? ` (${replacedMatch.date})` : ''} — {replacedMatch.text}
+                              </span>
+                            ) : (
+                              <span>
+                                Linked meeting {String(replacesRef.meetingId)}, segment #{String(replacesRef.segmentId)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="mm-decision-actions">
+                          {hasSourceRef && (
+                            <button
+                              type="button"
+                              className="mm-source-link mm-tabular"
+                              aria-pressed={isActive}
+                              onClick={() => handleSelectSource(item)}
+                            >
+                              {hasAudio ? <IconLink /> : <IconQuote />}
+                              <span>
+                                {seekTime !== null ? `Source · ${formatSeconds(seekTime)}` : 'View source'}
+                              </span>
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            className="mm-source-link mm-tabular"
-                            aria-pressed={isActive}
-                            onClick={() => handleSelectSource(item)}
+                            className="mm-task-review-btn"
+                            disabled={actionDisabled}
+                            onClick={() => {
+                              if (isLinking) {
+                                setLinkingDecisionIndex(null)
+                                setLinkCandidateValue('')
+                              } else {
+                                setLinkingDecisionIndex(index)
+                                setLinkCandidateValue(
+                                  replacesRef
+                                    ? `${JSON.stringify(replacesRef.meetingId)}::${JSON.stringify(replacesRef.segmentId)}`
+                                    : '',
+                                )
+                              }
+                            }}
                           >
-                            {hasAudio ? <IconLink /> : <IconQuote />}
-                            <span>
-                              {seekTime !== null ? `Source · ${formatSeconds(seekTime)}` : 'View source'}
-                            </span>
+                            {replacesRef ? 'Change link' : 'Link earlier decision'}
                           </button>
+
+                          {replacesRef && (
+                            <button
+                              type="button"
+                              className="mm-task-review-btn"
+                              disabled={actionDisabled}
+                              onClick={() => handleLinkDecision(index, null)}
+                            >
+                              Remove link
+                            </button>
+                          )}
+                        </div>
+
+                        {isLinking && (
+                          <div className="mm-link-editor">
+                            <label htmlFor={`mm-dec-link-${index}`} className="mm-task-review-label">
+                              Select the earlier decision replaced by this one
+                            </label>
+                            {earlierDecisions.length === 0 ? (
+                              <p className="mm-hint">
+                                No saved decisions from earlier meetings are available to link yet.
+                              </p>
+                            ) : (
+                              <select
+                                id={`mm-dec-link-${index}`}
+                                className="mm-select"
+                                value={linkCandidateValue}
+                                disabled={actionDisabled}
+                                onChange={(event) => setLinkCandidateValue(event.target.value)}
+                              >
+                                <option value="">Choose an earlier decision…</option>
+                                {earlierDecisions.map((cand) => (
+                                  <option key={cand.key} value={cand.key}>
+                                    {cand.date ? `${cand.date} · ` : ''}
+                                    {cand.meetingTitle}: {cand.text}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <div className="mm-link-editor-actions">
+                              <button
+                                type="button"
+                                className="mm-btn mm-btn-ghost mm-btn-sm"
+                                onClick={() => {
+                                  setLinkingDecisionIndex(null)
+                                  setLinkCandidateValue('')
+                                }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="mm-btn mm-btn-primary mm-btn-sm"
+                                disabled={actionDisabled || !linkCandidateValue}
+                                onClick={() => {
+                                  const selected = earlierDecisions.find((c) => c.key === linkCandidateValue)
+                                  if (!selected) return
+                                  handleLinkDecision(index, {
+                                    meetingId: selected.meetingId,
+                                    segmentId: selected.segmentId,
+                                  })
+                                }}
+                              >
+                                Link decision
+                              </button>
+                            </div>
+                          </div>
                         )}
                       </article>
                     )
@@ -1618,6 +1940,9 @@ export default function Workspace({ app }) {
                             {formatSeconds(segment.start)}
                             {Number.isFinite(segment.end) ? ` – ${formatSeconds(segment.end)}` : ''}
                           </span>
+                          {segment.speaker && (
+                            <span className="mm-speaker-label">{segment.speaker}</span>
+                          )}
                           <span className="mm-mono">#{key}</span>
                         </span>
                         <span className="mm-segment-text">{segment.text}</span>
