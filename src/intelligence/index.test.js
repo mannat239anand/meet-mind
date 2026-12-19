@@ -260,3 +260,49 @@ test('requests work on unpunctuated lowercase transcripts', () => {
   assert.deepEqual(r.tasks.map((t) => t.deadline), ['2026-12-20', null])
   assert.equal(r.accountabilityScore, 75)
 })
+test('a rejected proposal creates no task and no decision', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: "No, we won't hire anyone." },
+      { id: 2, start: 4, end: 7, text: 'We should not hire another designer.' },
+    ],
+  })
+  assert.equal(r.tasks.length, 0)
+  assert.equal(r.decisions.length, 0)
+})
+
+test('an uncertain deadline keeps the commitment and leaves the deadline empty', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi'],
+    segments: [{ id: 1, start: 0, end: 3, text: 'Ravi will send the notes maybe by Friday.' }],
+  })
+  assert.equal(r.tasks.length, 1)
+  assert.equal(r.tasks[0].owner, 'Ravi')
+  assert.equal(r.tasks[0].deadline, null)
+  assert.equal(r.tasks[0].segmentId, 1)
+})
+
+test('an uncertain commitment is still not a task', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Ravi'],
+    segments: [{ id: 1, start: 0, end: 3, text: 'Maybe Ravi will send the notes by Friday.' }],
+  })
+  assert.equal(r.tasks.length, 0)
+})
+test('a hedged deadline is left empty while a firm one is kept', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19', // a Saturday
+    participants: ['Ravi', 'Priya'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: 'Ravi will send the notes perhaps tomorrow.' },
+      { id: 2, start: 4, end: 7, text: 'Priya will book the venue tomorrow.' },
+    ],
+  })
+  assert.deepEqual(r.tasks.map((t) => t.owner), ['Ravi', 'Priya'])
+  assert.deepEqual(r.tasks.map((t) => t.deadline), [null, '2026-12-20'])
+  assert.equal(r.accountabilityScore, 75)
+})

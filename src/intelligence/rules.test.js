@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isQuestion, isCommitment, findOwner, isDecision, isNegated, commitmentClauses, isFirstPerson, resolveOwner, addressedRequestOwner } from './rules.js'
+import { isQuestion, isCommitment, findOwner, isDecision, isNegated, commitmentClauses, isFirstPerson, resolveOwner, addressedRequestOwner, hasHedgedDeadline } from './rules.js'
 
 test('detects a question mark', () => {
   assert.equal(isQuestion('Who owns the venue?'), true)
@@ -235,5 +235,26 @@ test('requests without a named addressee, or not real tasks, give null', () => {
     'Riya, thanks for the report.',
   ]) {
     assert.equal(addressedRequestOwner(s, people), null, s)
+  }
+})
+test('a hedge right before a date doubts the date, not the promise', () => {
+  assert.equal(isCommitment('Ravi will send the notes maybe by Friday.'), true)
+  assert.equal(isCommitment('Ravi will send the notes perhaps tomorrow.'), true)
+  assert.equal(isCommitment('Ravi will send the notes hopefully by Friday.'), true)
+  assert.equal(isCommitment('Maybe Ravi will send the notes by Friday.'), false)
+  assert.equal(isCommitment('Ravi will probably send the notes by Friday.'), false)
+})
+
+test('detects a hedged deadline', () => {
+  for (const s of [
+    'Ravi will send it maybe by Friday.',
+    'Ravi will send it perhaps tomorrow.',
+    'Hopefully by Monday.',
+    'Ravi will send it probably on Friday.',
+  ]) {
+    assert.equal(hasHedgedDeadline(s), true, s)
+  }
+  for (const s of ['Ravi will send it by Friday.', 'Maybe Ravi will send it by Friday.', '', undefined]) {
+    assert.equal(hasHedgedDeadline(s), false, String(s))
   }
 })

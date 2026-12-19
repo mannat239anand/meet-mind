@@ -1,5 +1,5 @@
 import { splitSentences } from './sentences.js'
-import { isQuestion, isDecision, commitmentClauses, resolveOwner, addressedRequestOwner } from './rules.js'
+import { isQuestion, isDecision, commitmentClauses, resolveOwner, addressedRequestOwner, hasHedgedDeadline } from './rules.js'
 import { findDeadline } from './dates.js'
 import { calculateScore } from './scoring.js'
 
@@ -20,6 +20,11 @@ function buildSummary(candidates) {
     .sort((a, b) => a.order - b.order)
     .map((c) => c.text)
     .join(' ')
+}
+
+// A hedged date ("maybe by Friday") is left empty for human review.
+function deadlineFor(text, date) {
+  return hasHedgedDeadline(text) ? null : findDeadline(text, date)
 }
 
 export function analyzeMeeting(meeting) {
@@ -47,7 +52,7 @@ export function analyzeMeeting(meeting) {
         id: `task-${tasks.length + 1}`,
         description: s.text,
         owner: requestOwner,
-        deadline: findDeadline(s.text, date),
+        deadline: deadlineFor(s.text, date),
         status: 'pending',
         ...evidence,
       })
@@ -68,7 +73,7 @@ export function analyzeMeeting(meeting) {
             id: `task-${tasks.length + 1}`,
             description: clause,
             owner: resolveOwner(clause, participants, s.speaker),
-            deadline: findDeadline(clause, date),
+            deadline: deadlineFor(clause, date),
             status: 'pending',
             ...evidence,
           })

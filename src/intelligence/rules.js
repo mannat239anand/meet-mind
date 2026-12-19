@@ -94,8 +94,20 @@ function isActionableFuture(c, participants) {
   return true
 }
 
+// A hedge word right before a date ("maybe by Friday") doubts the DATE,
+// not the promise. Hedges anywhere else still make the clause uncertain.
+const HEDGE = '(?:maybe|perhaps|possibly|probably|hopefully|roughly|approximately|around)'
+const TIME_START =
+  '(?:by|on|before|until|within|next|this|tomorrow|today|tonight|end\\s+of|monday|tuesday|wednesday|thursday|friday|saturday|sunday)'
+const HEDGED_DATE = new RegExp(`\\b${HEDGE}\\s+(?=${TIME_START}\\b)`, 'gi')
+
+// True when the text hedges its date. Used to leave the deadline empty for review.
+export function hasHedgedDeadline(text) {
+  return new RegExp(HEDGED_DATE.source, 'i').test(normalize(text))
+}
+
 function isCommitmentClause(clause, participants) {
-  const c = normalize(clause)
+  const c = normalize(clause).replace(HEDGED_DATE, '')
   if (isNegated(c) || isUncertain(c) || isConditional(c)) return false
   if (OBLIGATION.test(c)) return true
   return isActionableFuture(c, participants)
