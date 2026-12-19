@@ -45,3 +45,7 @@ meeting-exports/
 # Downloaded speech model files
 *.onnx
 *.onnx_data
+
+# Browser test output
+test-results/
+playwright-report/
