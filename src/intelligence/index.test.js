@@ -306,3 +306,64 @@ test('a hedged deadline is left empty while a firm one is kept', () => {
   assert.deepEqual(r.tasks.map((t) => t.deadline), [null, '2026-12-20'])
   assert.equal(r.accountabilityScore, 75)
 })
+test('answered questions are left out and unanswered ones stay open', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19', // a Saturday
+    participants: ['Priya', 'Ravi'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: 'Who is booking the venue?' },
+      { id: 2, start: 3, end: 6, text: 'Priya is booking the venue.' },
+      { id: 3, start: 6, end: 9, text: 'Is the budget approved?' },
+      { id: 4, start: 9, end: 12, text: 'Yes, it is.' },
+      { id: 5, start: 12, end: 15, text: 'When is the launch?' },
+      { id: 6, start: 15, end: 18, text: 'On Friday.' },
+      { id: 7, start: 18, end: 21, text: 'What is the plan for hiring?' },
+      { id: 8, start: 21, end: 24, text: 'We talked about the budget.' },
+      { id: 9, start: 24, end: 27, text: 'Where will we meet?' },
+    ],
+  })
+  assert.deepEqual(r.questions.map((q) => q.segmentId), [7, 9])
+  assert.deepEqual(r.questions[0], {
+    text: 'What is the plan for hiring?',
+    segmentId: 7,
+    timestamp: 18,
+  })
+})
+
+test('an answer too far away or too late does not count', () => {
+  const far = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Priya'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: 'Who is booking the venue?' },
+      { id: 2, start: 3, end: 6, text: 'The sky is clear today.' },
+      { id: 3, start: 6, end: 9, text: 'Lunch is at noon.' },
+      { id: 4, start: 9, end: 12, text: 'The doors open early.' },
+      { id: 5, start: 12, end: 15, text: 'Priya is booking the venue.' },
+    ],
+  })
+  assert.equal(far.questions.length, 1)
+
+  const late = analyzeMeeting({
+    date: '2026-12-19',
+    participants: [],
+    segments: [
+      { id: 1, start: 0, end: 3, text: 'Is the budget approved?' },
+      { id: 2, start: 60, end: 62, text: 'Yes.' },
+    ],
+  })
+  assert.equal(late.questions.length, 1)
+})
+
+test('an unrelated sentence naming a participant does not answer a who question', () => {
+  const r = analyzeMeeting({
+    date: '2026-12-19',
+    participants: ['Priya'],
+    segments: [
+      { id: 1, start: 0, end: 3, text: 'who is booking the venue' },
+      { id: 2, start: 3, end: 8, text: 'Priya will check the budget tomorrow' },
+    ],
+  })
+  assert.equal(r.questions.length, 1)
+  assert.equal(r.questions[0].segmentId, 1)
+})

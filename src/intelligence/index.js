@@ -2,6 +2,7 @@ import { splitSentences } from './sentences.js'
 import { isQuestion, isDecision, commitmentClauses, resolveOwner, addressedRequestOwner, hasHedgedDeadline } from './rules.js'
 import { findDeadline } from './dates.js'
 import { calculateScore } from './scoring.js'
+import { isAnswered } from './answers.js'
 
 export { calculateScore }
 
@@ -34,7 +35,7 @@ export function analyzeMeeting(meeting) {
 
   const tasks = []
   const decisions = []
-  const questions = []
+  const questionCandidates = []
   const candidates = []
   const seen = new Set()
 
@@ -59,7 +60,7 @@ export function analyzeMeeting(meeting) {
       candidates.push({ kind: 'task', order, text: s.text })
     } else if (isQuestion(s.text)) {
       seen.add(key)
-      questions.push({ text: s.text, ...evidence })
+      questionCandidates.push({ text: s.text, ...evidence, order })
     } else if (isDecision(s.text)) {
       seen.add(key)
       decisions.push({ text: s.text, ...evidence })
@@ -83,6 +84,11 @@ export function analyzeMeeting(meeting) {
     }
   })
 
+    // Only questions nobody answered nearby are reported as open.
+  const questions = questionCandidates
+    .filter((q) => !isAnswered(q.order, sentences, participants, date))
+    .map((q) => ({ text: q.text, segmentId: q.segmentId, timestamp: q.timestamp }))
+    
   return {
     summary: buildSummary(candidates),
     tasks,
