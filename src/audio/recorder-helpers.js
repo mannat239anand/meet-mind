@@ -56,7 +56,7 @@ export function createSessionGuard() {
 
   return {
     acquire() {
-      if (active) throw new Error('A microphone recording is already active.')
+      if (active) throw new Error('An audio recording is already active.')
       active = true
       let released = false
       return () => {
@@ -74,6 +74,166 @@ export function transitionRecordingState(state, action) {
   return state
 }
 
+export function getMeetingAudioTracks(stream) {
+  return (stream?.getAudioTracks?.() ?? []).filter(
+    (track) => track && track.readyState !== 'ended',
+  )
+}
+
+export function requireMeetingAudioTracks(stream) {
+  const tracks = getMeetingAudioTracks(stream)
+  if (!tracks.length) {
+    throw new Error(
+      'No tab audio was shared. Choose a tab and tick "Share tab audio", then try again.',
+    )
+  }
+  return tracks
+}
+
+export function meetingCaptureErrorMessage(error) {
+  switch (error?.name) {
+    case 'NotAllowedError':
+      return 'Screen-sharing permission was denied. Choose a tab and allow sharing its audio.'
+    case 'NotFoundError':
+      return 'No shareable tab was found. Choose a tab and tick "Share tab audio".'
+    case 'SecurityError':
+      return 'Meeting capture requires HTTPS or localhost.'
+    default:
+      return error?.message || 'Could not capture meeting tab audio. Try sharing a browser tab.'
+  }
+}
+
+export function microphoneFallbackMessage(error) {
+  switch (error?.name) {
+    case 'NotAllowedError':
+      return 'Microphone permission was denied; recording tab audio only.'
+    case 'NotFoundError':
+      return 'No microphone was found; recording tab audio only.'
+    case 'NotReadableError':
+      return 'The microphone is busy or unreadable; recording tab audio only.'
+    default:
+      return `The microphone is unavailable; recording tab audio only. ${recordingErrorMessage(error)}`
+  }
+}
+
+export async function createMeetingAudioMixer({
+  tabStream,
+  microphoneStream,
+  AudioContextClass,
+}) {
+  if (typeof AudioContextClass !== 'function') {
+    throw new Error('This browser does not support mixing tab and microphone audio.')
+  }
+
+  const context = new AudioContextClass()
+  let destination
+  const sources = []
+
+  try {
+    destination = context.createMediaStreamDestination()
+    for (const stream of [tabStream, microphoneStream]) {
+      const source = context.createMediaStreamSource(stream)
+      sources.push(source)
+      source.connect(destination)
+    }
+    if (context.state === 'suspended' && typeof context.resume === 'function') {
+      await context.resume()
+    }
+  } catch (error) {
+    let cleanupError = null
+    for (const source of sources) {
+      try {
+        source.disconnect()
+      } catch (disconnectError) {
+        cleanupError ??= disconnectError
+      }
+    }
+    const outputTrackError = stopMediaTracks(destination?.stream?.getTracks?.() ?? [])
+    cleanupError ??= outputTrackError
+    try {
+      await context.close()
+    } catch (closeError) {
+      cleanupError ??= closeError
+    }
+    if (cleanupError) {
+      throw new Error(
+        `${error.message || 'Could not mix meeting audio.'} Audio cleanup also failed: ${cleanupError.message}`,
+        { cause: error },
+      )
+    }
+    throw error
+  }
+
+  let closePromise
+  return {
+    stream: destination.stream,
+    close() {
+      closePromise ??= (async () => {
+        let cleanupError = null
+        for (const source of sources) {
+          try {
+            source.disconnect()
+          } catch (error) {
+            cleanupError ??= error
+          }
+        }
+        try {
+          await context.close()
+        } catch (error) {
+          cleanupError ??= error
+        }
+        if (cleanupError) {
+          throw new Error('Could not fully release the meeting audio mixer.', {
+            cause: cleanupError,
+          })
+        }
+      })()
+      return closePromise
+    },
+  }
+}
+
+export async function releaseRecordingResources({
+  streams = [],
+  mixer,
+  releaseGuard = () => {},
+} = {}) {
+  let firstError = null
+  const tracks = new Set()
+  for (const stream of streams) {
+    try {
+      for (const track of stream?.getTracks?.() ?? []) tracks.add(track)
+    } catch (error) {
+      firstError ??= new Error('Could not inspect media tracks for cleanup.', { cause: error })
+    }
+  }
+  const trackError = stopMediaTracks(tracks)
+  firstError ??= trackError
+  try {
+    await mixer?.close?.()
+  } catch (error) {
+    firstError ??= error instanceof Error ? error : new Error(String(error))
+  }
+  try {
+    releaseGuard()
+  } catch (error) {
+    firstError ??= new Error('The recording session could not be released.', { cause: error })
+  }
+  return firstError
+}
+
+export function stopMediaTracks(tracks = []) {
+  let firstError = null
+  for (const track of new Set(tracks)) {
+    try {
+      track.stop()
+    } catch (error) {
+      firstError ??= new Error('A media track could not be released.', { cause: error })
+    }
+  }
+  return firstError
+}
+
 function listen(target, eventName, listener) {
   target.addEventListener(eventName, listener)
   return () => target.removeEventListener(eventName, listener)
@@ -82,18 +242,23 @@ function listen(target, eventName, listener) {
 export function createRecordingSession({
   recorder,
   stream,
+  monitorTracks = [],
   releaseResources,
   onPartialText,
+  statusMessage = 'Recording.',
+  trackEndedBehavior = 'fail',
+  trackEndedMessage = 'The microphone disconnected during recording.',
   BlobClass = Blob,
 }) {
   let state = 'recording'
   let intent = null
   let failure = null
+  let failureCleanup = Promise.resolve()
   let stopPromise = null
   let cancelPromise = null
+  let resourcesPromise = null
   let resolveStop
   let rejectStop
-  let resolveCancel
   const removers = []
   const session = { onPartialText, chunks: [] }
   let receivedFinalData = false
@@ -110,8 +275,18 @@ export function createRecordingSession({
   }
 
   function finishResources() {
-    removeListeners()
-    return releaseResources()
+    if (!resourcesPromise) {
+      removeListeners()
+      try {
+        resourcesPromise = Promise.resolve(releaseResources()).then(
+          (result) => result ?? null,
+          (error) => error,
+        )
+      } catch (error) {
+        resourcesPromise = Promise.resolve(error)
+      }
+    }
+    return resourcesPromise
   }
 
   function fail(error, { stopRecorder = true } = {}) {
@@ -119,28 +294,33 @@ export function createRecordingSession({
     failure = new Error(recordingErrorMessage(error), { cause: error })
     state = 'failed'
     clearChunks()
-    const releaseError = finishResources()
+    failureCleanup = finishResources().then((releaseError) => {
+      if (releaseError) {
+        failure = new Error(
+          `${failure.message} Cleanup also failed: ${releaseError.message}`,
+          { cause: failure },
+        )
+      }
+      rejectStop?.(failure)
+    })
 
     if (stopRecorder && recorder.state !== 'inactive') {
       try {
         recorder.stop()
       } catch {
-        // The failed session is already closed and its controls reject with failure.
+        return
       }
     }
-    if (releaseError && !failure.cause) failure = releaseError
-    rejectStop?.(failure)
-    resolveCancel?.()
   }
 
-  function finishAfterRecorderEvents() {
+  async function finishAfterRecorderEvents() {
+    if (state === 'stopped' || state === 'cancelled' || state === 'failed') return
     if (!receivedFinalData || !receivedStop) return
     if (failure) return
     if (intent === 'cancel') {
       clearChunks()
       state = 'cancelled'
-      finishResources()
-      resolveCancel?.()
+      await finishResources()
       return
     }
     if (intent !== 'stop') {
@@ -149,7 +329,7 @@ export function createRecordingSession({
     }
 
     state = 'stopped'
-    const releaseError = finishResources()
+    const releaseError = await finishResources()
     if (releaseError) {
       clearChunks()
       rejectStop?.(releaseError)
@@ -191,14 +371,28 @@ export function createRecordingSession({
   }
 
   function handleTrackEnded() {
-    if (state === 'stopped' || state === 'cancelled' || state === 'failed') return
-    fail(new Error('The microphone disconnected during recording.'))
+    if (
+      state === 'stopping' ||
+      state === 'stopped' ||
+      state === 'cancelling' ||
+      state === 'cancelled' ||
+      state === 'failed'
+    ) {
+      return
+    }
+    if (trackEndedBehavior === 'stop') {
+      statusMessage = 'A shared audio source ended; finalizing captured audio.'
+      stop().catch(() => {})
+      return
+    }
+    fail(new Error(trackEndedMessage))
   }
 
   removers.push(listen(recorder, 'dataavailable', handleData))
   removers.push(listen(recorder, 'stop', handleStop))
   removers.push(listen(recorder, 'error', handleRecorderError))
-  for (const track of stream.getTracks()) {
+  const observedTracks = new Set([...stream.getTracks(), ...monitorTracks])
+  for (const track of observedTracks) {
     if (typeof track.addEventListener === 'function') {
       removers.push(listen(track, 'ended', handleTrackEnded))
     }
@@ -206,6 +400,9 @@ export function createRecordingSession({
 
   try {
     recorder.start()
+    if ([...observedTracks].some((track) => track.readyState === 'ended')) {
+      handleTrackEnded()
+    }
   } catch (error) {
     fail(error, { stopRecorder: false })
     throw new Error(recordingErrorMessage(error), { cause: error })
@@ -237,7 +434,9 @@ export function createRecordingSession({
       return Promise.reject(new Error('This recording was cancelled.'))
     }
     if (failure) {
-      stopPromise = Promise.reject(failure)
+      stopPromise = failureCleanup.then(() => {
+        throw failure
+      })
       return stopPromise
     }
     if (state !== 'recording' && state !== 'paused') {
@@ -263,33 +462,39 @@ export function createRecordingSession({
     if (intent === 'stop' || stopPromise) {
       return Promise.reject(new Error('This recording is already stopping.'))
     }
-    if (failure || state === 'stopped' || state === 'cancelled') return Promise.resolve()
+    if (failure) return failureCleanup.then(() => {})
+    if (state === 'stopped' || state === 'cancelled') return Promise.resolve()
 
     intent = 'cancel'
     state = 'cancelling'
     clearChunks()
-    cancelPromise = new Promise((resolve) => {
-      resolveCancel = resolve
-    })
     try {
-      if (recorder.state === 'inactive') {
+      if (recorder.state !== 'inactive') recorder.stop()
+    } catch (error) {
+      cancelPromise = finishResources().then((releaseError) => {
         state = 'cancelled'
-        finishResources()
-        resolveCancel()
-      } else {
-        recorder.stop()
-        const releaseError = releaseResources()
-        if (releaseError) {
-          fail(releaseError, { stopRecorder: false })
-        }
-      }
-    } catch {
-      state = 'cancelled'
-      finishResources()
-      resolveCancel()
+        if (releaseError) throw releaseError
+        throw new Error(recordingErrorMessage(error), { cause: error })
+      })
+      return cancelPromise
     }
+    cancelPromise = finishResources().then((releaseError) => {
+      state = 'cancelled'
+      if (releaseError) throw releaseError
+    })
     return cancelPromise
   }
 
-  return { pause, resume, stop, cancel }
+  return {
+    pause,
+    resume,
+    stop,
+    cancel,
+    get state() {
+      return state
+    },
+    get statusMessage() {
+      return statusMessage
+    },
+  }
 }
