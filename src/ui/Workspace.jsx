@@ -1090,14 +1090,12 @@ export default function Workspace({ app }) {
   const renderHome = () => (
     <section className="mm-home" aria-labelledby="mm-home-heading">
       <div className="mm-home-hero">
-        <div className="mm-home-mark">
-          <img src="/meetmind-logo.svg" alt="" width="36" height="36" />
-        </div>
+        <p className="mm-home-kicker">Your meeting workspace</p>
         <h1 id="mm-home-heading" className="mm-home-title">
-          Clear minutes from every meeting
+          Meetings, with the details that matter.
         </h1>
         <p className="mm-home-subtitle">
-          Record locally or upload audio to review summaries, tasks, decisions, and source quotes in one calm workspace.
+          Record the conversation, review what was decided, and leave with clear next steps.
         </p>
         <div className="mm-home-actions">
           <button
@@ -1107,16 +1105,9 @@ export default function Workspace({ app }) {
             disabled={isBusy}
           >
             <IconPlus />
-            <span>New meeting</span>
+            <span>Start a meeting</span>
           </button>
           <button type="button" className="mm-btn mm-btn-secondary mm-theme-toggle" aria-pressed={darkMode} onClick={() => setDarkMode(value => !value)}>{darkMode ? 'Light mode' : 'Dark mode'}</button>
-          <button
-            type="button"
-            className="mm-btn mm-btn-secondary"
-            onClick={() => navigate('history')}
-          >
-            <span>Open history{history.length > 0 ? ` (${history.length})` : ''}</span>
-          </button>
         </div>
 
         {dashTotals && dashTotals.meetings > 0 && (
@@ -1153,6 +1144,11 @@ export default function Workspace({ app }) {
         )}
       </div>
 
+      <div className="mm-home-preview-cards">
+        <article><h2>Recent meetings</h2><p>Open your saved notes and PDFs.</p><button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" onClick={() => navigate('history')}>View history</button></article>
+        <article><h2>Tasks to review</h2><p>Check ownership and deadlines before work begins.</p><button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" onClick={() => navigate('dashboard')}>Review tasks</button></article>
+        <article><h2>Offline preparation</h2><p>Download the speech model before you lose connection.</p><button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" onClick={() => navigate('new')}>Prepare model</button></article>
+      </div>
       <hr className="mm-home-divider" />
 
       <div className="mm-home-section">
@@ -2136,8 +2132,15 @@ export default function Workspace({ app }) {
           </div>
         </header>
 
+        <div className="mm-results-metrics">
+          <div><span>Action items</span><strong>{String(tasks.length).padStart(2, '0')}</strong><small>{tasks.filter(task => task.owner).length} assigned · {tasks.filter(task => !task.owner).length} need an owner</small></div>
+          <div><span>Decisions</span><strong>{String(decisions.length).padStart(2, '0')}</strong><small>Recorded from this meeting</small></div>
+          <div><span>Open questions</span><strong>{String(questions.length).padStart(2, '0')}</strong><small>{questions.length ? 'Still need a response' : 'Nothing unanswered'}</small></div>
+        </div>
+        <div className="mm-results-layout">
+          <div className="mm-results-column">
         <div className="mm-summary-card">
-          <h2>Summary</h2>
+          <h2>Meeting summary</h2>
           {typeof safeApp.reanalyze === 'function' && import.meta.env.VITE_LOCAL_OLLAMA_ENABLED !== 'false' && <button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" disabled={actionDisabled}
             onClick={() => {
               if (window.confirm('Replace the current summary, tasks, decisions and open questions with a new Ollama analysis? Task edits will be replaced. Saved history changes only when you save.')) {
@@ -2169,13 +2172,11 @@ export default function Workspace({ app }) {
           </details>}
         </div>
 
-        <div className="mm-results-layout">
-          <div className="mm-results-column">
             {/* Tasks */}
             <section className="mm-section-card" aria-labelledby="mm-tasks-heading">
               <div className="mm-section-head">
                 <h2 id="mm-tasks-heading">
-                  Tasks
+                  Action items
                   <span className="mm-badge mm-badge-neutral mm-tabular">{tasks.length}</span>
                 </h2>
                 {tasks.length > 0 && (
@@ -2461,7 +2462,7 @@ export default function Workspace({ app }) {
           {/* Right Column: Audio & Source Transcript */}
           <aside className="mm-section-card mm-transcript-panel" aria-labelledby="mm-transcript-heading">
             <div className="mm-section-head">
-              <h2 id="mm-transcript-heading">Transcript &amp; source</h2>
+              <h2 id="mm-transcript-heading">Transcript</h2>
               <div className="mm-segmented-toggle" role="group" aria-label="Transcript view">
                 <button
                   type="button"
@@ -2562,6 +2563,7 @@ export default function Workspace({ app }) {
             <span>MeetMind</span>
           </button>
 
+          <span className="mm-sidebar-label">Workspace</span>
           <nav className="mm-nav" aria-label="Workspace navigation">
             {VIEWS.map((tab) => {
               const isCurrent = view === tab.id
@@ -2573,6 +2575,7 @@ export default function Workspace({ app }) {
                   aria-current={isCurrent ? 'page' : undefined}
                   onClick={() => navigate(tab.id)}
                 >
+                  <span className={`mm-nav-icon mm-nav-icon-${tab.id}`} aria-hidden="true" />
                   <span>{tab.label}</span>
                   {tab.id === 'dashboard' && dashReminders.length > 0 && (
                     <span className="mm-nav-count mm-tabular">{dashReminders.length}</span>
@@ -2588,6 +2591,7 @@ export default function Workspace({ app }) {
             })}
           </nav>
 
+          <div className="mm-sidebar-note"><span className="mm-sidebar-note-dot" />Local workspace<p>Meeting records stay in this browser.</p></div>
           <div className="mm-topbar-actions">
             {isRecordingActive && view !== 'new' && (
               <button
@@ -2614,6 +2618,8 @@ export default function Workspace({ app }) {
           </div>
         </div>
       </header>
+
+      <div className="mm-workspace-bar"><span>Workspace <span className="mm-workspace-slash">/</span> <strong>{view === 'new' ? 'New meeting' : view === 'results' ? 'Meeting results' : view === 'dashboard' ? 'Dashboard' : view === 'history' ? 'History' : 'Home'}</strong></span><div className="mm-workspace-bar-right"><span className="mm-workspace-state"><i />{view === 'results' && safeApp.dirty ? 'Review before saving' : 'Your meeting workspace'}</span><button type="button" className="mm-btn mm-btn-primary mm-btn-sm" onClick={() => navigate('new')} disabled={isBusy}><IconPlus /> New meeting</button></div></div>
 
       {safeApp.analysisDraft?.error && <section className="mm-card mm-form" aria-labelledby="mm-retained-transcript">
         <h2 id="mm-retained-transcript">Transcript retained</h2>
