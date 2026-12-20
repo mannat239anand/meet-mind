@@ -1,4 +1,5 @@
 import { isIncludedTask } from './review.js'
+import { buildReportInsights } from '../intelligence/index.js'
 import pdfMake from 'pdfmake/build/pdfmake.js'
 import fonts from 'pdfmake/build/vfs_fonts.js'
 
@@ -7,6 +8,7 @@ const ink = '#163C38'
 const green = '#12685B'
 const muted = '#49645F'
 const indic = /[\u0900-\u097F]/
+export const reviewReasonLabel = { no_owner: 'Owner not identified', no_deadline: 'No deadline identified', deadline_hedged: 'Deadline was tentative', from_instruction: 'Assignment was phrased as an instruction', request_not_accepted: 'Request was not explicitly accepted', conditional_promise_dropped: 'Conditional action was not added as a task' }
 
 async function addHindiFont() {
   const { default: url } =
@@ -55,7 +57,7 @@ function notes(rows, emptyMessage = 'None recorded') {
   }))
 }
 
-function taskTable(tasks) {
+function taskTable(tasks, insights, segments) {
   if (!tasks.length) return { text: 'No action items recorded', color: muted }
   return {
     fontSize: 9,
@@ -73,7 +75,8 @@ function taskTable(tasks) {
           {
             stack: [
               { text: rich(t.description) },
-              { text: time(t.timestamp), fontSize: 8, color: muted },
+              { text: 'Source ' + time(t.timestamp) + (t.evidenceQuote ? ' — ' + t.evidenceQuote : (segments.find((segment) => String(segment.id) === String(t.segmentId))?.text || '')), fontSize: 8, color: muted },
+              ...insights.reviewItems.filter((item) => item.taskId != null && String(item.taskId) === String(t.id)).map((item) => ({ text: 'Review: ' + item.reasons.map((reason) => reviewReasonLabel[reason] || reason).join('; '), fontSize: 8, color: muted })),
             ],
           },
           { text: rich(t.owner || 'Unassigned') },
@@ -99,7 +102,8 @@ function taskTable(tasks) {
 export async function renderMinutes(m, { includeTranscript = false } = {}) {
   if (indic.test(JSON.stringify(m))) await addHindiFont()
   const tasks = m.tasks.filter(isIncludedTask)
-  const score =
+  const insights = buildReportInsights(m, { ...m, tasks })
+  const score = !insights.participantsListed ? 'N/A — no participants entered' :
     m.accountabilityScore == null ? 'Unscored' : m.accountabilityScore + '% accountability'
   const content = [
     { text: rich(m.title), fontSize: 25, bold: true, margin: [0, 0, 0, 6] },
@@ -122,10 +126,17 @@ export async function renderMinutes(m, { includeTranscript = false } = {}) {
     { text: rich(m.summary || 'No summary recorded') },
     ...(m.analysisState === 'failed' ? [{ text: 'Analysis is unavailable. Empty lists do not establish that the meeting had no tasks, decisions or open questions.', color: muted }] : []),
     ...(m.analysisWarnings?.length ? [{ text: 'Some analysis items need review. Unverified task suggestions are omitted until confirmed. Unverified decision and question suggestions are not included.', color: muted }] : []),
+    section('Key discussion points'),
+    notes(insights.keyPoints, 'No separate discussion points identified'),
+    ...(insights.topics.length ? [{ text: rich('Topics: ' + insights.topics.join(', ')), fontSize: 9, color: muted, margin: [0, 7, 0, 0] }] : []),
     section('Decisions'),
     notes(m.decisions),
-    section('Action items'),
-    taskTable(tasks),
+    section('Assigned actions'),
+    taskTable(tasks.filter((task) => task.owner), insights, m.segments),
+    section('Unassigned actions'),
+    taskTable(tasks.filter((task) => !task.owner), insights, m.segments),
+    section('Items to review'),
+    notes(insights.reviewItems.map((item) => ({ ...item, text: item.text + ' — ' + item.reasons.map((reason) => reviewReasonLabel[reason] || reason).join('; ') })), 'No additional review flags'),
     section('Open questions'),
     notes(m.questions, m.analysisState === 'failed' ? 'Analysis unavailable' : m.analysisState === 'partial' ? 'No verified open questions extracted. Review the transcript.' : 'No unanswered questions found'),
   ]
@@ -140,7 +151,7 @@ export async function renderMinutes(m, { includeTranscript = false } = {}) {
       info: { title: m.title, author: 'MeetMind' },
       pageSize: 'A4',
       pageMargins: [44, 65, 44, 52],
-      defaultStyle: { font: 'Roboto', fontSize: 10.5, lineHeight: 1.25, color: ink },
+      defaultStyle: { font: 'Roboto', fontFeatures: { liga: false, clig: false }, fontSize: 10.5, lineHeight: 1.25, color: ink },
       header: {
         text: 'MEETMIND    /    MEETING MINUTES',
         fontSize: 9,
