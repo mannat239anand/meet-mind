@@ -1,6 +1,6 @@
 # Hosted analysis with Groq Free
 
-The integration prototype supports Groq's Free plan using the fixed openai/gpt-oss-120b model. The app owner supplies one server-side credential. Visitors need neither an API key nor Ollama. Bedrock is deferred because inference is a paid AWS service. No AWS resources or public deployment were created for this integration.
+The integration prototype supports Groq's Free plan using the fixed openai/gpt-oss-120b model. The app owner supplies one server-side credential. Visitors need neither an API key nor Ollama. The tester release runs on AWS Lambda in Sydney. See the [deployment and access guide](../deploy/README.md).
 
 ## Configure locally
 
@@ -38,7 +38,7 @@ Hosted analysis requires internet. Preloaded Whisper, local rules, history and P
 
 Groq's documented Free limits for this model are currently 10 requests/minute, 100 requests/day, 8,000 tokens/minute and 200,000 tokens/day. Limits are shared by the organization, may change and may differ in the account. Check the [current limits](https://console.groq.com/docs/rate-limits) in the console. The provider enforces the actual allowance.
 
-The app additionally allows one active hosted analysis and caps upstream attempts at eight/minute and fifty/day per backend process. Malformed-output retries count too. Counters live in memory and reset on restart, so these are prototype limits rather than persistent or distributed abuse protection. A missing/cross-site Origin is not authentication. A public launch needs an explicit access policy; do not treat the same-origin check as restricting callers to friends.
+The app additionally allows one active hosted analysis and caps upstream attempts at eight/minute and fifty/day per backend process. Malformed-output retries count too. Counters live in memory and reset on restart, so these are prototype limits rather than persistent or distributed abuse protection. A missing/cross-site Origin is not authentication. The deployed Lambda entry point checks tester credentials before forwarding requests to the hosted backend.
 
 Quota responses return a wait hint and impose a server cooldown. Production does not automatically retry quota errors. Billing-required responses stop further calls until the owner reviews configuration and restarts. No alternate model, provider, AWS service, paid upgrade or paid fallback is invoked. Authentication and network errors are redacted. Malformed or truncated model output receives at most one retry within a shared two-minute budget. Existing evidence, owner and deadline checks apply to hosted output.
 
@@ -64,4 +64,4 @@ npm run check:client-secrets
 
 npm run test:hosted is an explicit optional live evaluation. It sends five fictional transcripts to the configured Free account, with paced requests and at most one evaluation-only retry after a short quota cooldown. Standard unit/browser tests use fake provider transports and do not consume Groq allowance. The normal browser suite uses synthetic transcription in an isolated build. A separate manual production check is needed for real Whisper and real hosted analysis.
 
-Never commit .env.server.local, recordings, exported PDFs or credentials. The secret scan checks the built text artifacts for the configured key. The standalone server serves only dist and rejects hidden paths and symlinks outside that root. Future hosting must supply the server key as a backend secret and serve the app over HTTPS for microphone access. No hosting service or deployment has been selected or invoked here.
+Never commit .env.server.local, recordings, exported PDFs or credentials. The secret scan checks the built text artifacts for the configured key. The standalone server serves only dist and rejects hidden paths and symlinks outside that root. The AWS Lambda deployment supplies the provider key through the backend environment and serves the app over HTTPS.

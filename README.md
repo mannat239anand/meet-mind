@@ -1,72 +1,78 @@
+<div align="center">
+
+<img src="public/favicon.svg" width="64" height="64" alt="">
+
 # MeetMind
 
-MeetMind is a browser-based meeting assistant. The integration prototype records or uploads audio, transcribes it locally with Whisper, uses hosted Groq or local Ollama analysis to extract meeting summaries, tasks, decisions and open questions, and saves reviewed minutes and PDFs in this browser. It contains no AWS resources.
+Record a meeting, find out who agreed to do what, and check each assignment against the transcript before sharing the minutes.
+
+**[Open the tester app](https://6hpnpy3fkg5a6hek2vbw5vmznm0rdcwf.lambda-url.ap-southeast-2.on.aws/)** · [Run locally](#run-locally) · [Deployment guide](deploy/README.md)
+
+[![MeetMind checks](https://github.com/mannat239anand/meet-mind/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mannat239anand/meet-mind/actions/workflows/ci.yml)
+
+</div>
+
+![MeetMind's review screen for a fictional website launch meeting, with the summary, tasks and timestamped transcript](docs/images/meeting-review.png)
+
+## Try it with a short meeting
+
+1. **Sign in** to the tester app with the password shared by the organizer. The hosted demo uses the organizer’s Groq account.
+2. **Open New Meeting.** Enter a title, the meeting date and participant names. Upload a clip or record with everyone’s permission. Transcription starts after you stop recording and select **Process meeting**. Allow about 107 MB for the first speech model and runtime download.
+3. **Choose how to analyze it.** For hosted analysis, give permission to send the meeting details and transcript to Groq. Audio stays in the browser.
+4. **Check the results.** Read the summary, decisions and open questions. Follow a task’s source timestamp, check its owner and deadline, then edit, confirm or reject it. An unidentified speaker’s “I’ll do it” may need a manual owner.
+5. **Save the meeting.** Reopen it in **History** to review tasks or download the archived PDF. History belongs to that browser profile and site address. Download any minutes you need to keep or share.
+
+## Choose an analysis mode
+
+| Mode | Where the transcript is analyzed | When to use it |
+| --- | --- | --- |
+| **Hosted LLM** | The AWS Lambda backend sends text to Groq’s GPT-OSS 120B after consent. | Use the shared tester app with internet access. All testers share the organization’s Free allowance. |
+| **Ollama** | A local Node server calls the model installed on your computer. | Run LLM analysis locally with the [Ollama setup guide](docs/ollama.md). |
+| **Local rules** | JavaScript in the browser extracts explicit assignments, decisions and questions. | Use a preloaded browser offline. Review implicit assignments and ambiguous dates carefully. |
+
+Whisper transcribes on the device in all three modes. For offline use, open the production app while online and select **Prepare offline transcription** before disconnecting. The hosted prototype is designed for short meetings. If hosted analysis fails after transcription, you can retry with the retained text or save the transcript before closing the tab. [Offline demo](docs/offline-demo.md) · [Hosted limits and data handling](docs/hosted-analysis.md)
 
 ## Run locally
 
-Use Node.js 24 LTS and npm. Run these commands in the folder containing package.json.
+Install **Node.js 24** and npm. From a terminal, run:
 
-```sh
+~~~sh
+git clone https://github.com/mannat239anand/meet-mind.git
+cd meet-mind
 npm ci
 npm run dev
-```
+~~~
 
-Start Ollama and download its model using [the Ollama setup guide](docs/ollama.md), then open the Local URL printed by Vite. Create a meeting, enter its details, upload audio or record with participant consent, stop recording, then select Process meeting. Review and edit the results before saving. Live captions are deferred. The model defaults to Whisper Base with automatic language selection. Speaker identification is unavailable, so first-person tasks may need manual ownership.
+Open the local address printed by Vite. Choose **Local rules** for a first run using only the speech model download. For a production build using the hosted LLM, follow the [server credential setup](docs/hosted-analysis.md), then run:
 
-## Hosted LLM without visitor API keys
+~~~sh
+npm run build:hosted
+npm run check:client-secrets
+npm start
+~~~
 
-The owner can configure Groq Free on the backend, then run `npm run build:hosted`, `npm run check:client-secrets` and `npm start`. Open http://127.0.0.1:4173, check hosted analysis and give permission to send meeting text before processing. Visitors do not need Ollama or their own key. This localhost server is not publicly deployed.
+Open <http://127.0.0.1:4173>. Keep the Groq key in the server environment. The deployed version serves the app and analysis API together through a password-protected AWS Lambda HTTPS endpoint in Sydney. [Tester deployment guide](deploy/README.md)
 
-Follow [hosted setup, free limits, data handling and verification](docs/hosted-analysis.md). Keep the owner's organization on Free. The flag confirms that choice but cannot verify billing. There is no paid fallback. Audio transcription stays local; hosted analysis needs internet and sends transcript text to Groq only after permission.
+## Develop and verify
 
-## Verify a change
+| Area | Source |
+| --- | --- |
+| Meeting workspace, recording controls and task review | [src/ui](src/ui) |
+| Microphone capture, Whisper and offline model preparation | [src/audio](src/audio) |
+| Task, owner and deadline extraction | [src/intelligence](src/intelligence) |
+| Meeting lifecycle, local archive and PDF export | [src/system](src/system) |
+| Hosted analysis, evidence validation and tester access | [server](server) · [deploy](deploy) |
 
-```sh
+The team combines feature work on `integration/prototype`, reviews it through `develop`, and releases it on `main`. See the [shared interfaces](docs/contract.md) and [integration history](docs/integration.md).
+
+~~~sh
 npm run lint
 npm test
 npm run build
 npx playwright install chromium
 npm run test:browser
-```
+npm run build:hosted
+npm run check:client-secrets
+~~~
 
-The last command runs browser checks against development and production servers on ports 5191 and 4191, plus disposable previews. One preview tests the real interface, controller and analysis with synthetic transcription. Another checks large archives with synthetic modules. These automated tests do not download Whisper or use a physical microphone. When Chrome is already installed, macOS and Linux users can skip the Chromium download and use `PW_CHANNEL=chrome npm run test:browser`. Tests use fictional meetings and disposable browser profiles.
-
-To check offline startup, run `npm run preview` after building. Visit the root URL while online and wait for the service worker to activate. Turn on offline mode in browser developer tools, then reload the same URL. The static shell and PDF libraries should load. Development mode does not install this worker. Close existing preview tabs to let a newer build activate.
-
-To prepare offline transcription, open New Meeting and select Prepare offline transcription while online. Wait for Model and runtime ready for offline use. This downloads approximately 107 MB on first use. Check model readiness refreshes the cache status. Reuse the same browser profile and app address.
-
-Test the production app using the following commands.
-
-```sh
-npm run build
-npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
-```
-
-Open http://127.0.0.1:4173. Prepare the model, disconnect, reload and process a different clip. The development server does not verify production offline startup. Browser storage can be cleared or evicted, so check readiness again before presenting. English, Hindi and mixed-language accuracy depend on recording quality. Review all extracted fields.
-
-See the [architecture and offline demo](docs/offline-demo.md) for the browser data flow, test procedure and remaining integration checks.
-
-## Working together
-
-| Member | Branch | Files |
-| --- | --- | --- |
-| 1 · Interface | `feature/frontend` | `src/ui/` |
-| 2 · Audio | `feature/audio-ai` | `src/audio/` |
-| 3 · Analysis | `feature/nlp-engine` | `src/intelligence/` |
-| 4 · Integration | `feature/aws-database` | `src/App.jsx`, `src/system/`, shared dependencies, build and CI |
-
-Read [the shared contract](docs/contract.md) before connecting features. Target `develop` for integration. The checks workflow runs on integration, feature and fix branch pushes and pull requests into develop or main.
-
-## Local data and recovery
-
-A successful save writes the meeting and current PDF together in IndexedDB. Saving again replaces that meeting's previous PDF. Exporting downloads a separate file. Raw audio stays in memory until the meeting closes. No meeting data goes into the static asset cache.
-
-History belongs to the exact site and browser profile. Development and preview use different ports and have independent histories. Clearing site data, using a temporary profile or running out of device storage can affect local records. Download important minutes before clearing browser data. Deleting a meeting does not remove copies already downloaded. Use a trusted browser profile. Browser storage is not an encrypted vault.
-
-Keep private recordings, transcripts, exports and credentials out of Git, tests and coding assistants.
-
-The local integration branch is `integration/prototype`. See [integration sources and verification](docs/integration.md) for the exact PR revisions and remaining demo checks.
-
-For local LLM setup, reanalysis of saved transcripts and live accuracy evaluations, read [Local LLM testing with Ollama](docs/ollama.md). AWS hosted analysis remains deferred. The optional Groq Free integration is documented [here](docs/hosted-analysis.md).
-
-For the tester release on AWS Lambda, see [deployment and access settings](deploy/README.md).
+The browser suite uses fictional meetings and disposable profiles. With Chrome already installed on macOS or Linux, use `PW_CHANNEL=chrome npm run test:browser` to run it there.
