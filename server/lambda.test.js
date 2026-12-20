@@ -35,3 +35,16 @@ test('password form issues a secure session only for the correct password and or
     else process.env.TESTER_CREDENTIAL_DIGEST = old
   }
 })
+
+
+test('public demo mode removes the tester sign-in endpoint', async () => {
+  const old = process.env.MEETMIND_PUBLIC_DEMO
+  process.env.MEETMIND_PUBLIC_DEMO = 'true'
+  try {
+    const result = await serveEvent({ rawPath: '/tester-login', headers: {} }, (status, headers) => ({ status, headers }))
+    assert.equal(result.status, 404)
+  } finally {
+    if (old === undefined) delete process.env.MEETMIND_PUBLIC_DEMO
+    else process.env.MEETMIND_PUBLIC_DEMO = old
+  }
+})

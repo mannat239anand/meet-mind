@@ -117,6 +117,7 @@ export function createHostedMiddleware(options = {}) {
       res.end(JSON.stringify(body))
     }
     try {
+      if (process.env.MEETMIND_PUBLIC_DEMO === 'true' && path === '/api/hosted-analysis' && !req.headers.origin) return send(403, { error: 'Use analysis from the app address.' })
       if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return send(403, { error: 'Use analysis from the app address.' })
       if (path === '/api/hosted/status' && req.method === 'GET') return send(200, provider.status())
       if (path !== '/api/hosted-analysis' || req.method !== 'POST') return send(405, { error: 'Method not allowed.' })

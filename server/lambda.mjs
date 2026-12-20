@@ -39,7 +39,9 @@ function signedIn(event, secret) {
   return /^\d{13}$/.test(expiry) && Number(expiry) > Date.now() && /^[0-9a-f]{64}$/.test(signature || '') && timingSafeEqual(Buffer.from(signature), Buffer.from(sign(expiry, secret)))
 }
 export async function serveEvent(event, send) {
+  const publicDemo = process.env.MEETMIND_PUBLIC_DEMO === 'true'
   const secret = process.env.TESTER_CREDENTIAL_DIGEST
+  if (publicDemo && event.rawPath === '/tester-login') return send(404, { 'content-type': 'text/plain; charset=utf-8' }, Readable.from(['Not found.']))
   const privateHeaders = { 'cache-control': 'no-store', 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' }
   if (event.rawPath === '/tester-login' && event.requestContext?.http.method === 'POST') {
     if (event.headers.origin !== 'https://' + event.requestContext.domainName || (event.body || '').length > 2048) {
@@ -54,12 +56,12 @@ export async function serveEvent(event, send) {
     }
     return send(401, privateHeaders, Readable.from([loginPage.replace('<form', '<p>Incorrect tester password.</p><form')]))
   }
-  if (!signedIn(event, secret) && !authorized(event.headers?.authorization, secret)) {
+  if (!publicDemo && !signedIn(event, secret) && !authorized(event.headers?.authorization, secret)) {
     if (event.rawPath.startsWith('/api/')) return send(401, { 'content-type': 'application/json', 'cache-control':'no-store' }, Readable.from([JSON.stringify({error:'Sign in to MeetMind and retry.'})]))
     return send(401, privateHeaders, Readable.from([loginPage]))
   }
   const response = await forward(event)
-  const headers = { ...response.headers, 'cache-control': 'private, no-cache' }
+  const headers = { ...response.headers, 'cache-control': publicDemo ? 'public, no-cache' : 'private, no-cache' }
   for (const name of ['connection','keep-alive','transfer-encoding','date']) delete headers[name]
   return send(response.statusCode, headers, response)
 }
