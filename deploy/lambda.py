@@ -37,14 +37,20 @@ if (plan['accountPlanType'], plan['accountPlanStatus']) != ('FREE', 'ACTIVE'):
 settings = json.loads(subprocess.check_output(['node', '--env-file=.env.server.local', '-p', 'JSON.stringify([process.env.GROQ_API_KEY,process.env.GROQ_FREE_PLAN_CONFIRMED])']))
 if not settings[0] or settings[1] != 'true':
     raise SystemExit('Confirm the Groq Free account and configure its key first.')
-password_file = Path('.meetmind-testers.local')
-if not password_file.exists():
-    with os.fdopen(os.open(password_file, os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600), 'w') as out:
-        out.write(secrets.token_urlsafe(32) + '\n')
-password = password_file.read_text().strip()
-if len(password) < 32:
-    raise SystemExit('Tester password is too short.')
-env = {'Variables': {'TESTER_CREDENTIAL_DIGEST': hashlib.sha256(('tester:' + password).encode()).hexdigest(), 'GROQ_API_KEY': settings[0], 'GROQ_FREE_PLAN_CONFIRMED': 'true'}}
+public_demo = os.environ.get('MEETMIND_PUBLIC_DEMO') == 'true'
+variables = {'GROQ_API_KEY': settings[0], 'GROQ_FREE_PLAN_CONFIRMED': 'true'}
+if public_demo:
+    variables['MEETMIND_PUBLIC_DEMO'] = 'true'
+else:
+    password_file = Path('.meetmind-testers.local')
+    if not password_file.exists():
+        with os.fdopen(os.open(password_file, os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600), 'w') as out:
+            out.write(secrets.token_urlsafe(32) + '\n')
+    password = password_file.read_text().strip()
+    if len(password) < 32:
+        raise SystemExit('Tester password is too short.')
+    variables['TESTER_CREDENTIAL_DIGEST'] = hashlib.sha256(('tester:' + password).encode()).hexdigest()
+env = {'Variables': variables}
 role = aws('iam', 'get-role', '--role-name', ROLE, missing='NoSuchEntity')
 if not role:
     role = aws('iam', 'create-role', data={'RoleName': ROLE, 'AssumeRolePolicyDocument': json.dumps({'Version':'2012-10-17','Statement':[{'Effect':'Allow','Principal':{'Service':'lambda.amazonaws.com'},'Action':'sts:AssumeRole'}]})})

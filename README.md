@@ -51,7 +51,7 @@ npm run check:client-secrets
 npm start
 ~~~
 
-Open <http://127.0.0.1:4173>. Keep the Groq key in the server environment. The deployed version serves the app and analysis API together through a password-protected AWS Lambda HTTPS endpoint in Sydney. [Tester deployment guide](deploy/README.md)
+Open <http://127.0.0.1:4173>. Keep the Groq key in the server environment. The deployed version serves the app and analysis API together through a public AWS Lambda HTTPS endpoint in Sydney. [Tester deployment guide](deploy/README.md)
 
 ## Develop and verify
 
