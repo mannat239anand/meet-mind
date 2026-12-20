@@ -9,7 +9,7 @@ const worker = await readFile('scripts/service-worker.template', 'utf8')
 const assets = (await readdir(join(output, 'assets')))
   .sort()
   .filter((file) => /\.(js|css|svg|webp|png|woff2?|wasm)$/.test(file))
-const paths = ['index.html', 'favicon.svg', ...assets.map((name) => 'assets/' + name)]
+const paths = ['index.html', 'favicon.svg', 'meetmind-logo.svg', ...assets.map((name) => 'assets/' + name)]
 const hash = createHash('sha256').update(worker)
 for (const path of paths) hash.update(path).update(await readFile(join(output, path)))
 const release = hash.digest('hex').slice(0, 16)
