@@ -1728,21 +1728,22 @@ export default function Workspace({ app }) {
             <button
               type="button"
               className="mm-source-tab"
-              aria-pressed={audioSourceMode === 'mic'}
-              onClick={() => setAudioSourceMode('mic')}
-            >
-              <IconMic />
-              <span>Record microphone</span>
-            </button>
-            <button
-              type="button"
-              className="mm-source-tab"
               aria-pressed={audioSourceMode === 'meeting'}
               disabled={isRecordingActive}
               onClick={() => setAudioSourceMode('meeting')}
             >
               <IconMic />
-              <span>Record Google Meet</span>
+              <span>Record mic and screen</span>
+            </button>
+            <button
+              type="button"
+              className="mm-source-tab"
+              aria-pressed={audioSourceMode === 'mic'}
+              disabled={isRecordingActive}
+              onClick={() => setAudioSourceMode('mic')}
+            >
+              <IconMic />
+              <span>Mic only</span>
             </button>
           </div>
 
@@ -1787,7 +1788,7 @@ export default function Workspace({ app }) {
             ) : (
               <div className="mm-rec-panel">
                 {audioSourceMode === 'meeting' && (
-                  <p className="mm-hint">Open Google Meet in another Chrome tab. When prompted, select that tab and turn on “Share tab audio”. MeetMind will also request your microphone. Use headphones to avoid echo.</p>
+                  <p className="mm-hint">Open Google Meet in another Chrome tab. When prompted, select that tab and turn on “Share tab audio”. MeetMind will also request your microphone. Use headphones to avoid echo. Screen video is not saved; only tab audio and microphone audio are recorded.</p>
                 )}
                 <label htmlFor={consentInputId} className="mm-consent-label">
                   <input
