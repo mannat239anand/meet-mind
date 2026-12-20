@@ -1,7 +1,10 @@
 import ManualEditor from './ManualEditor.jsx'
+import { buildReportInsights } from '../intelligence/index.js'
 import { isIncludedTask } from '../system/review.js'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import './workspace.css'
+
+const REVIEW_REASONS = { no_owner: 'Owner not identified', no_deadline: 'No deadline identified', deadline_hedged: 'Deadline was tentative', from_instruction: 'Assignment was phrased as an instruction', request_not_accepted: 'Request was not explicitly accepted', conditional_promise_dropped: 'Conditional action was not added as a task' }
 
 const VIEWS = [
   { id: 'home', label: 'Home' },
@@ -162,6 +165,7 @@ function TaskRow({
   hasAudio,
   onEditTask,
   onSelectSource,
+  reviewReasons = [],
 }) {
   const uid = useId()
   const descId = `${uid}-desc`
@@ -295,6 +299,8 @@ function TaskRow({
           </span>
         </div>
       </div>
+
+      {reviewReasons.length > 0 && <p className="mm-rejected-note" role="note">Review: {reviewReasons.map((reason) => REVIEW_REASONS[reason] || reason).join('; ')}</p>}
 
       {task.sourceNote && <p className="mm-rejected-note" role="status">
         {task.review === 'confirmed' ? 'Confirmed by a reviewer. The original model evidence remains unverified.' : task.sourceNote}
@@ -990,6 +996,7 @@ export default function Workspace({ app }) {
   /* ---------- Derived Meeting Data ---------- */
 
   const meetingParticipants = useMemo(() => getParticipantNames(meeting), [meeting])
+  const reportInsights = useMemo(() => meeting ? buildReportInsights(meeting, meeting) : null, [meeting])
   const tasks = useMemo(
     () => (meeting && Array.isArray(meeting.tasks) ? meeting.tasks : []),
     [meeting],
@@ -1680,7 +1687,7 @@ export default function Workspace({ app }) {
 
         <div className="mm-field">
           <label htmlFor={participantsInputId} className="mm-label">
-            Participants
+            Participant names (for task ownership)
           </label>
           <textarea
             id={participantsInputId}
@@ -1692,7 +1699,7 @@ export default function Workspace({ app }) {
             aria-describedby={`${participantsInputId}-hint`}
           />
           <p id={`${participantsInputId}-hint`} className="mm-hint">
-            Names are trimmed automatically into a list when processed.
+            Enter each person’s name before processing, separated by commas or new lines. This helps identify who owns each action. You can continue without names, but accountability will show N/A.
           </p>
           {parsedParticipants.length > 0 && (
             <div className="mm-chips" aria-label="Parsed participant names">
@@ -2241,6 +2248,7 @@ export default function Workspace({ app }) {
                         hasAudio={hasAudio}
                         onEditTask={handleEditTask}
                         onSelectSource={handleSelectSource}
+                        reviewReasons={reportInsights?.reviewItems.filter((item) => item.taskId != null && String(item.taskId) === String(task.id)).flatMap((item) => item.reasons) || []}
                       />
                     )
                   })}
@@ -2409,6 +2417,8 @@ export default function Workspace({ app }) {
                 </div>
               )}
             </section>
+
+            {reportInsights?.reviewItems.some((item) => item.taskId == null) && <section className="mm-section-card" aria-labelledby="mm-review-insights-heading"><div className="mm-section-head"><h2 id="mm-review-insights-heading">Other review items</h2></div>{reportInsights.reviewItems.filter((item) => item.taskId == null).map((item, index) => <article className="mm-evidence-item" key={`review-${index}`}><p>{item.text}</p><p className="mm-rejected-note">{item.reasons.map((reason) => REVIEW_REASONS[reason] || reason).join('; ')}</p></article>)}</section>}
 
             {/* Questions */}
             <section className="mm-section-card" aria-labelledby="mm-questions-heading">
