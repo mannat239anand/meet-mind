@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test'
 
 test('browser database and multilingual archive survive reload', async ({ page }) => {
-  await page.goto('http://127.0.0.1:5191/')
+  // Exercise storage across a real reload without the dev UI's hot-reload client.
+  const archiveOrigin = 'http://127.0.0.1:5191/archive-test'
+  await page.route(archiveOrigin, route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><title>Archive persistence</title>',
+  }))
+  await page.goto(archiveOrigin)
   const download = page.waitForEvent('download')
   await page.evaluate(async () => {
     const api = await import('/src/system/index.js')
@@ -29,6 +34,7 @@ test('browser database and multilingual archive survive reload', async ({ page }
   })
   const file = await download
   expect(file.suggestedFilename()).toBe('2026-12-15-Design review.pdf')
+  expect(await file.failure()).toBeNull()
   if (process.env.SAVE_TEST_PDF) await file.saveAs(process.env.SAVE_TEST_PDF)
   await page.reload()
   const result = await page.evaluate(async () => {
