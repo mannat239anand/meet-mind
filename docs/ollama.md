@@ -1,6 +1,6 @@
 # Local LLM testing with Ollama
 
-The integration/prototype branch uses Ollama for local meeting summaries and extraction. It sends text, dates, participant names and transcript segments to the local app server, which calls Ollama at 127.0.0.1:11434. Audio is not sent to Ollama. There is no hosted LLM, API key or AWS deployment in this implementation.
+The integration/prototype branch uses Ollama for local meeting summaries and extraction. It sends text, dates, participant names and transcript segments to the local app server, which calls Ollama at 127.0.0.1:11434. Audio is not sent to Ollama. For the hosted tester app, see the [Groq setup and data handling guide](hosted-analysis.md).
 
 ## Start the services
 
