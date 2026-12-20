@@ -1,6 +1,6 @@
 # Prototype integration
 
-The local integration/prototype branch combines the changed files from the following open PRs. No PR was merged and no AWS deployment was performed.
+The four member branches below are included in the [integration merge](https://github.com/mannat239anand/meet-mind/pull/6) and the [first release to main](https://github.com/mannat239anand/meet-mind/pull/7). The deployed AWS tester release passed a fresh-browser check from sign-in through transcription, analysis, saving, reload and PDF export. The milestones below record earlier stages of the prototype. See the [tester deployment guide](../deploy/README.md) for the current setup.
 
 | Source | Revision | Files integrated |
 | --- | --- | --- |
