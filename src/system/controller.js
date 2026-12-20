@@ -212,6 +212,25 @@ export function createWorkspace({
         publish({ meeting, dirty: true, message: 'New analysis ready. Review before saving.' })
         return meeting
       }),
+    replaceMeeting(changes) {
+      requireIdle()
+      const previous = current()
+      const changedSegments = new Set(changes.segments.filter(segment =>
+        previous.segments.find(old => old.id === segment.id)?.text !== segment.text
+      ).map(segment => String(segment.id)))
+      const clearQuote = row => changedSegments.has(String(row.segmentId))
+        ? { ...row, evidenceQuote: undefined }
+        : row
+      const meeting = meetingRecord({
+        ...changes, id: previous.id,
+        tasks: changes.tasks.map(clearQuote),
+        decisions: changes.decisions.map(clearQuote),
+        questions: changes.questions.map(clearQuote),
+      })
+      meeting.accountabilityScore = calculateScore(meeting.tasks.filter(t => t.review !== 'rejected' && (t.evidenceStatus !== 'unverified' || t.review === 'confirmed')))
+      publish({ meeting, dirty: true, message: 'Meeting edits ready to save.' })
+      return meeting
+    },
     editTask(id, patch) {
       requireIdle()
       try {

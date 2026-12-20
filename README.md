@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/favicon.svg" width="64" height="64" alt="">
+<img src="public/meetmind-logo.svg" width="64" height="64" alt="">
 
 # MeetMind
 
