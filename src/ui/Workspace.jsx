@@ -470,7 +470,7 @@ export default function Workspace({ app }) {
   const [title, setTitle] = useState('')
   const [date, setDate] = useState(getLocalDateString)
   const [participantsText, setParticipantsText] = useState('')
-  const [audioSourceMode, setAudioSourceMode] = useState('file') // 'file' | 'mic'
+  const [audioSourceMode, setAudioSourceMode] = useState('file') // 'file' | 'mic' | 'meeting'
   const [selectedFile, setSelectedFile] = useState(null)
   const [recordedBlob, setRecordedBlob] = useState(null)
   const [recordedDuration, setRecordedDuration] = useState(0)
@@ -514,7 +514,7 @@ export default function Workspace({ app }) {
 
   const formDisabled = isBusy || localBusy
   const parsedParticipants = useMemo(() => parseParticipants(participantsText), [participantsText])
-  const activeAudioBlob = audioSourceMode === 'mic' ? recordedBlob : selectedFile
+  const activeAudioBlob = audioSourceMode === 'file' ? selectedFile : recordedBlob
   const localRecordingActive =
     recState === 'requesting' || recState === 'recording' || recState === 'paused' || recState === 'stopping'
   const isRecordingActive = localRecordingActive || controllerRecording
@@ -646,12 +646,12 @@ export default function Workspace({ app }) {
   const handleStartRecording = async () => {
     if (formDisabled || isRecordingActive) return
     if (!consentChecked) {
-      setRecError('Confirm participant consent before starting the microphone.')
+      setRecError('Confirm participant consent before recording.')
       return
     }
     if (typeof safeApp.startRecording !== 'function') {
       setRecState('error')
-      setRecError('Microphone recording is not connected yet.')
+      setRecError('Recording is not connected yet.')
       return
     }
 
@@ -663,7 +663,7 @@ export default function Workspace({ app }) {
     setRecState('requesting')
 
     try {
-      const controls = await safeApp.startRecording()
+      const controls = await safeApp.startRecording({ source: audioSourceMode === 'meeting' ? 'meeting' : 'microphone' })
       if (!controls || typeof controls.stop !== 'function') {
         throw new Error('Recording controls are unavailable.')
       }
@@ -1734,6 +1734,16 @@ export default function Workspace({ app }) {
               <IconMic />
               <span>Record microphone</span>
             </button>
+            <button
+              type="button"
+              className="mm-source-tab"
+              aria-pressed={audioSourceMode === 'meeting'}
+              disabled={isRecordingActive}
+              onClick={() => setAudioSourceMode('meeting')}
+            >
+              <IconMic />
+              <span>Record Google Meet</span>
+            </button>
           </div>
 
           <div className="mm-source-panel">
@@ -1776,6 +1786,9 @@ export default function Workspace({ app }) {
               </>
             ) : (
               <div className="mm-rec-panel">
+                {audioSourceMode === 'meeting' && (
+                  <p className="mm-hint">Open Google Meet in another Chrome tab. When prompted, select that tab and turn on “Share tab audio”. MeetMind will also request your microphone. Use headphones to avoid echo.</p>
+                )}
                 <label htmlFor={consentInputId} className="mm-consent-label">
                   <input
                     id={consentInputId}
@@ -1795,7 +1808,7 @@ export default function Workspace({ app }) {
                 {recError && (
                   <div className="mm-alert mm-alert-error" role="alert">
                     <div className="mm-alert-body">
-                      <strong>Microphone issue</strong>
+                      <strong>Recording issue</strong>
                       <span>{recError}</span>
                     </div>
                     <button
@@ -1818,7 +1831,7 @@ export default function Workspace({ app }) {
                       onClick={handleStartRecording}
                     >
                       <IconMic />
-                      <span>{recordedBlob ? 'Record again' : 'Start recording'}</span>
+                      <span>{recordedBlob ? 'Record again' : audioSourceMode === 'meeting' ? 'Select Meet tab and record' : 'Start recording'}</span>
                     </button>
                   </div>
                 ) : (
@@ -1829,7 +1842,7 @@ export default function Workspace({ app }) {
                           className={`mm-rec-dot ${recState === 'paused' ? 'mm-rec-dot-paused' : ''}`}
                           aria-hidden="true"
                         />
-                        {recState === 'requesting' && 'Requesting microphone access…'}
+                        {recState === 'requesting' && (audioSourceMode === 'meeting' ? 'Waiting for Meet tab and microphone access…' : 'Requesting microphone access…')}
                         {recState === 'recording' && 'Recording'}
                         {recState === 'paused' && 'Paused'}
                         {recState === 'stopping' && 'Finalizing audio…'}

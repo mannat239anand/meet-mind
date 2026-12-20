@@ -98,11 +98,12 @@ export function createWorkspace({
         })
         return modelStatus
       }),
-    startRecording: () =>
+    startRecording: (options = {}) =>
       run(async () => {
         // A late caption from a cancelled session must never appear in a new one.
         let controls
         const source = await startRecording({
+          source: options.source ?? 'microphone',
           onPartialText(text) {
             if (controls && recorder === controls && typeof text === 'string') {
               publish({ liveText: text })
