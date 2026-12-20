@@ -73,5 +73,5 @@ test('a fresh offline reload has the shell and the lazy PDF code, no user conten
     return paths
   })
   expect(urls.some((path) => path.includes('/minutes-'))).toBe(true)
-  for (const path of urls) expect(path).toMatch(/^\/(index\.html|favicon\.svg|assets\/[^/?]+)$/)
+  for (const path of urls) expect(path).toMatch(/^\/(index\.html|favicon\.svg|meetmind-logo\.svg|assets\/[^/?]+)$/)
 })

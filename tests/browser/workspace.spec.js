@@ -291,3 +291,32 @@ test('hosted quota failures retain text and retry requires fresh consent', async
   expect(calls).toBe(2)
   expect(await page.evaluate(() => window.__testTranscriptions)).toBe(1)
 })
+
+test('manual review edits meeting content and saved history', async ({ page }) => {
+  await page.goto(server.resolvedUrls.local[0])
+  await page.locator('nav').getByRole('button', { name: 'New Meeting' }).click()
+  await page.getByPlaceholder('Weekly product sync').fill('Review before edits')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'fictional.wav', mimeType: 'audio/wav',
+    buffer: Buffer.from(JSON.stringify([{ text: 'Asha will draft notes.', timestamp: [0, 4] }])),
+  })
+  await page.getByLabel('Analysis method').selectOption('local')
+  await page.getByRole('button', { name: 'Process meeting', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit all details' }).click()
+  const editor = page.getByRole('dialog', { name: 'Edit meeting details' })
+  await editor.getByLabel('Title').fill('Corrected review')
+  await editor.getByLabel('Meeting summary').fill('Asha owns the revised notes.')
+  await editor.getByRole('button', { name: 'Add decision' }).click()
+  await editor.getByLabel('Decision').fill('Use the revised notes.')
+  await editor.getByRole('button', { name: 'Apply edits' }).click()
+  await expect(page.locator('#mm-results-heading')).toHaveText('Corrected review')
+  await expect(page.getByText('Asha owns the revised notes.')).toBeVisible()
+  await expect(page.getByText('Use the revised notes.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Meeting saved', { exact: true }).first().waitFor()
+  await page.reload()
+  await page.locator('nav').getByRole('button', { name: 'History' }).click()
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.locator('#mm-results-heading')).toHaveText('Corrected review')
+  await expect(page.getByText('Use the revised notes.')).toBeVisible()
+})

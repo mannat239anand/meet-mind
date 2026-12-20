@@ -1,3 +1,4 @@
+import ManualEditor from './ManualEditor.jsx'
 import { isIncludedTask } from '../system/review.js'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import './workspace.css'
@@ -488,6 +489,9 @@ export default function Workspace({ app }) {
   // Results & source verification state
   const [activeSegmentId, setActiveSegmentId] = useState(null)
   const [sourceNote, setSourceNote] = useState('')
+  const [showManualEditor, setShowManualEditor] = useState(false)
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('meetmind-theme') === 'dark')
+  useEffect(() => { document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'; localStorage.setItem('meetmind-theme', darkMode ? 'dark' : 'light') }, [darkMode])
   const [transcriptMode, setTranscriptMode] = useState('segments') // 'segments' | 'raw'
   const [taskReviewFilter, setTaskReviewFilter] = useState('all') // 'all' | 'active' | 'rejected'
   const [linkingDecisionIndex, setLinkingDecisionIndex] = useState(null)
@@ -1087,7 +1091,7 @@ export default function Workspace({ app }) {
     <section className="mm-home" aria-labelledby="mm-home-heading">
       <div className="mm-home-hero">
         <div className="mm-home-mark">
-          <img src="/favicon.svg" alt="" width="36" height="36" />
+          <img src="/meetmind-logo.svg" alt="" width="36" height="36" />
         </div>
         <h1 id="mm-home-heading" className="mm-home-title">
           Clear minutes from every meeting
@@ -1105,6 +1109,7 @@ export default function Workspace({ app }) {
             <IconPlus />
             <span>New meeting</span>
           </button>
+          <button type="button" className="mm-btn mm-btn-secondary mm-theme-toggle" aria-pressed={darkMode} onClick={() => setDarkMode(value => !value)}>{darkMode ? 'Light mode' : 'Dark mode'}</button>
           <button
             type="button"
             className="mm-btn mm-btn-secondary"
@@ -2102,6 +2107,7 @@ export default function Workspace({ app }) {
             </div>
 
             <div className="mm-results-actions">
+              <button type="button" className="mm-btn mm-btn-secondary mm-btn-sm" disabled={actionDisabled} onClick={() => setShowManualEditor(true)}>Edit all details</button>
               <button
                 type="button"
                 className="mm-btn mm-btn-primary mm-btn-sm"
@@ -2552,7 +2558,7 @@ export default function Workspace({ app }) {
       <header className="mm-topbar">
         <div className="mm-topbar-inner">
           <button type="button" className="mm-brand" onClick={() => navigate('home')}>
-            <img src="/favicon.svg" alt="" width="30" height="30" />
+            <img src="/meetmind-logo.svg" alt="" width="30" height="30" />
             <span>MeetMind</span>
           </button>
 
@@ -2717,6 +2723,7 @@ export default function Workspace({ app }) {
         {view === 'dashboard' && renderDashboard()}
         {view === 'history' && renderHistory()}
         {view === 'results' && renderResults()}
+        {view === 'results' && meeting && showManualEditor && <ManualEditor meeting={meeting} disabled={actionDisabled} onClose={() => setShowManualEditor(false)} onSave={next => safeApp.replaceMeeting(next)} />}
       </main>
 
       {deleteTarget && (
