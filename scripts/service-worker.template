@@ -4,12 +4,15 @@ const root = self.registration.scope
 const files = new Set(__FILES__.map(path => new URL(path, root).href))
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(
-    [...files].map(url => new Request(url, {cache:'reload'}))
-  )))
+  event.waitUntil((async () => {
+    await (await caches.open(cacheName)).addAll(
+      [...files].map(url => new Request(url, {cache:'reload'}))
+    )
+    await self.skipWaiting()
+  })())
 })
 
-// The next build waits for old tabs to close before cleaning up their assets.
+// Activate the new shell while existing tabs remain open.
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
@@ -25,7 +28,19 @@ self.addEventListener('fetch', event => {
   const url = req.url === root ? new URL('index.html',root).href : req.url
   if (!files.has(url)) return
   event.respondWith((async () => {
-    const cached = await (await caches.open(cacheName)).match(url)
+    const cache = await caches.open(cacheName)
+    if (req.mode === 'navigate') {
+      try {
+        const fresh = await fetch(req, {cache: 'no-store'})
+        if (fresh.ok) await cache.put(url, fresh.clone())
+        return fresh
+      } catch {
+        const cached = await cache.match(url)
+        if (cached) return cached
+        throw new Error('Offline shell is unavailable')
+      }
+    }
+    const cached = await cache.match(url)
     return cached || fetch(req)
   })())
 })

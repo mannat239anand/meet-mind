@@ -2,6 +2,9 @@
 export async function registerShell() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return false
   try {
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
+    }
     const registration = await navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js')
     const worker = registration.installing
     if (worker && !registration.active) {
