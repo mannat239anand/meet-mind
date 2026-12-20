@@ -3,6 +3,8 @@ import { isQuestion, isDecision, splitClauses, commitmentClauses, resolveOwner, 
 import { findDeadline } from './dates.js'
 import { calculateScore } from './scoring.js'
 import { isAnswered } from './answers.js'
+import { isInstruction, isUncertainRequest, workClauses } from './english-work.js'
+import { reportInsights, selectKeyPoints } from './report-insights.js'
 
 export { calculateScore }
 
@@ -70,7 +72,7 @@ export function analyzeMeeting(meeting) {
 
     const question = isQuestion(s.text)
     const requestOwner = addressedRequestOwner(s.text, participants)
-    if (question && !requestOwner && !seen.has(keyFor('question'))) {
+    if (question && !requestOwner && !isUncertainRequest(s.text) && !seen.has(keyFor('question'))) {
       seen.add(keyFor('question'))
       questionCandidates.push({ text: s.text, ...evidence, order })
     }
@@ -84,19 +86,25 @@ export function analyzeMeeting(meeting) {
     }
     // Classify each clause once. An addressed obligation can also match
     // the general commitment rule, but it represents a single task.
-    const clauses = question ? (requestOwner ? [s.text] : []) : splitClauses(s.text)
+    const clauses = question
+      ? (requestOwner ? [{ text: s.text }] : [])
+      : workClauses(s.text)
     let addedTask = false
-    for (const clause of clauses) {
+    for (const part of clauses) {
+      const clause = part.text
       const owner = addressedRequestOwner(clause, participants)
-      if (!owner && (question || !commitmentClauses(clause, participants).length)) continue
+      if (isUncertainRequest(clause)) continue
+      if (!owner && !isInstruction(clause) && (question || !commitmentClauses(clause, participants).length)) continue
       const taskKey = JSON.stringify(['task', speaker, dedupeKey(clause)])
       if (seen.has(taskKey)) continue
       seen.add(taskKey)
       tasks.push({
         id: `task-${tasks.length + 1}`,
         description: clause,
-        owner: owner ?? resolveOwner(clause, participants, s.speaker),
-        deadline: deadlineFor(clause, date),
+        owner: owner ?? resolveOwner(clause, participants, s.speaker) ??
+          (part.continuation ? resolveOwner(part.original, participants, s.speaker) : null),
+        deadline: deadlineFor(clause, date) ??
+          (part.sharedDeadline ? deadlineFor(part.sharedDeadline, date) : null),
         status: 'pending',
         ...evidence,
       })
@@ -111,7 +119,13 @@ export function analyzeMeeting(meeting) {
   const questions = questionCandidates
     .filter((q) => !isAnswered(q.order, sentences, participants, date))
     .map((q) => ({ text: q.text, segmentId: q.segmentId, timestamp: q.timestamp }))
-  const summary = buildSummary(candidates) || discussionSummary(sentences)
+  const keyPoints = selectKeyPoints(sentences, participants)
+  const summaryCandidates = keyPoints.length
+    ? [...keyPoints.slice(0, candidates.length ? 2 : 3).map((p) => ({ ...p, kind: 'decision' })),
+      ...candidates.filter((c) => c.kind === 'decision').slice(0, 1),
+      ...candidates.filter((c) => c.kind === 'task').slice(0, 1)]
+    : candidates
+  const summary = buildSummary(summaryCandidates) || discussionSummary(sentences)
 
   return {
     summary,
@@ -120,4 +134,9 @@ export function analyzeMeeting(meeting) {
     questions,
     accountabilityScore: calculateScore(tasks),
   }
+}
+
+// Optional report data for consumers that can display review reasons.
+export function buildReportInsights(meeting, analysis) {
+  return reportInsights(meeting, analysis ?? analyzeMeeting(meeting))
 }

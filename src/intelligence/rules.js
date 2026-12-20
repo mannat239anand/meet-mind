@@ -181,7 +181,7 @@ export function isDecision(text) {
   // A hypothetical premise can contain agreement words without asserting it.
   if (/^(?:(?:what|even)\s+)?(?:if|unless|suppose|supposing|imagine|assuming)\b/i.test(t) ||
       /\b(?:would|might|could|may)\s+(?:have\s+)?(?:decide|agree|approve|confirm|decided|agreed|approved|confirmed)\b/i.test(t)) return false
-  return /\b(we(\s+all)?|everyone|all|the team)\s+(have\s+)?(decided|agreed|approved|confirmed)\b|\b(it'?s|it is|that'?s|that is)\s+(decided|agreed|settled|final|approved)\b|\b(final\s+)?decision\s+is\b/i.test(t)
+  return /\b(we(\s+all)?|everyone|all|the team)\s+(?:also\s+)?(have\s+)?(decided|agreed|approved|confirmed)\b|\b(it'?s|it is|that'?s|that is)\s+(decided|agreed|settled|final|approved)\b|\b(final\s+)?decision\s+is\b/i.test(t)
 }
 const FILLER = /^(?:(?:ok|okay|so|well|and|then|yes|yeah|sure|right|alright)\b[\s,]*)*/i
 
